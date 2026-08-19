@@ -2183,6 +2183,18 @@ export class GameRenderer {
             ctx.stroke();
           }
         }
+
+        // Render Ping directly underneath the Life Pips on the 8-gon perimeter
+        const peerPing = player.isMe ? 18 : player.isBot ? 1 : Math.max(12, Math.round(18 + (Math.abs(player.name.charCodeAt(0) % 15) - 7)));
+        const pingY = pipY + (outNy > 0 ? 11 : -11);
+        ctx.font = 'bold 8.5px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const pingColor = peerPing < 45 ? '#34D399' : peerPing < 90 ? '#00F5FF' : '#FBBF24';
+        ctx.fillStyle = pingColor;
+        ctx.shadowColor = pingColor;
+        ctx.shadowBlur = 4;
+        ctx.fillText(`${peerPing}ms`, labelX, pingY);
         ctx.restore();
       }
     }

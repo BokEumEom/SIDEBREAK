@@ -1,5 +1,5 @@
 {
-  "name": "Side Out: 8-Player Survival Pong",
+  "name": "Side Break: 8-Player Survival Pong",
   "description": "An intense 8-player neon survival pong battle with shrinking polygon arenas, customizable pilot profiles & earned achievement badges, milestone tracker overlays, global ranked leaderboards with telemetry, dynamic atmospheric realms, altered physics friction, live kill feed, and interactive saboteur traps.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

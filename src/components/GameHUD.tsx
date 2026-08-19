@@ -181,7 +181,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         <div className="flex flex-col pointer-events-auto">
           <div className="flex items-center gap-2">
             <h1 className="text-xl sm:text-3xl font-black italic tracking-tighter text-white uppercase leading-none">
-              SIDE <span className="text-cyan-400">OUT</span>
+              SIDE <span className="text-cyan-400">BREAK</span>
             </h1>
             {/* Arena Aesthetic Pill Badge / Switcher */}
             <button
@@ -211,145 +211,52 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
         </div>
 
-        {/* Center: Active Walls Counter & Survivors Roster */}
-        <div className="flex flex-col items-center gap-1 mx-auto pointer-events-auto order-last sm:order-none w-full sm:w-auto mt-1 sm:mt-0">
-          <div className="flex items-center gap-2">
-            <div className="px-3 sm:px-4 py-0.5 bg-cyan-500/20 border border-cyan-500/60 rounded-full text-[10px] sm:text-xs text-cyan-400 font-bold tracking-wider font-mono shadow-[0_0_12px_rgba(0,243,255,0.2)]">
-              ACTIVE WALLS: {alivePlayers.length}
-            </div>
-
-            {chaosEventActive && (
-              <motion.div
-                initial={{ scale: 0.8, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.8, opacity: 0 }}
-                className="flex items-center gap-1.5 px-3 py-0.5 bg-fuchsia-950/80 border border-fuchsia-400 rounded-full text-[10px] text-fuchsia-300 font-bold tracking-wider font-mono shadow-[0_0_15px_rgba(217,70,239,0.5)] animate-pulse"
-              >
-                <Zap className="w-3 h-3 text-yellow-300" />
-                <span>CHAOS ACTIVE ({Math.ceil(chaosRemainingTime)}s)</span>
-              </motion.div>
-            )}
-
-            {/* Eliminated Player Mode Quick Switcher in Top Bar */}
-            {isSaboteur && onToggleSpectatorMode && (
-              <button
-                id="toggle-spectator-top-btn"
-                type="button"
-                onClick={onToggleSpectatorMode}
-                className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider border backdrop-blur-md transition-all cursor-pointer shadow-lg ${
-                  isSpectatorMode
-                    ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300 shadow-[0_0_12px_rgba(0,245,255,0.3)] animate-pulse'
-                    : 'bg-rose-950/40 border-rose-500/60 text-rose-300 hover:bg-rose-900/60'
-                }`}
-                title="Toggle Spectator Free-Cam / Saboteur Arsenal (Key: V)"
-              >
-                {isSpectatorMode ? (
-                  <>
-                    <Camera className="w-3 h-3 text-cyan-400" />
-                    <span>SPECTATOR CAM</span>
-                    <span className="text-[8px] bg-cyan-950 px-1 py-0.2 rounded text-cyan-300 border border-cyan-400/40">[V]</span>
-                  </>
-                ) : (
-                  <>
-                    <Skull className="w-3 h-3 text-rose-400" />
-                    <span>SABOTEUR ARSENAL</span>
-                    <span className="text-[8px] bg-rose-950 px-1 py-0.2 rounded text-rose-300 border border-rose-400/40">[V]</span>
-                  </>
-                )}
-              </button>
-            )}
+        {/* Center: Minimalist Active Arena Status & Tactical Quick-Toggles */}
+        <div className="flex items-center gap-2 mx-auto pointer-events-auto order-last sm:order-none mt-1 sm:mt-0">
+          <div className="px-3 sm:px-4 py-1 bg-black/60 border border-cyan-500/50 backdrop-blur-md rounded-full text-[10px] sm:text-xs text-cyan-400 font-bold tracking-wider font-mono shadow-[0_0_12px_rgba(0,243,255,0.2)]">
+            ACTIVE WALLS: {alivePlayers.length} / {players.length}
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-xl">
-            {players.map((p) => {
-              const isSelectedTarget = isSpectatorMode && spectatorTarget === p.id;
-              const peerLatency = networkStats?.peerLatencies?.find((pl) => pl.peerId === p.id);
-              const playerPing = peerLatency?.ping ?? (p.isMe ? (networkStats?.ping ?? 18) : p.isBot ? 1 : Math.max(12, Math.round((networkStats?.ping ?? 18) + (Math.abs(p.name.charCodeAt(0) % 15) - 7))));
+          {chaosEventActive && (
+            <motion.div
+              initial={{ scale: 0.8, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.8, opacity: 0 }}
+              className="flex items-center gap-1.5 px-3 py-1 bg-fuchsia-950/80 border border-fuchsia-400 backdrop-blur-md rounded-full text-[10px] text-fuchsia-300 font-bold tracking-wider font-mono shadow-[0_0_15px_rgba(217,70,239,0.5)] animate-pulse"
+            >
+              <Zap className="w-3 h-3 text-yellow-300" />
+              <span>CHAOS ACTIVE ({Math.ceil(chaosRemainingTime)}s)</span>
+            </motion.div>
+          )}
 
-              return (
-                <div
-                  key={p.id}
-                  onClick={() => {
-                    if (isSpectatorMode && !p.isEliminated && onSelectSpectatorTarget) {
-                      onSelectSpectatorTarget(p.id);
-                    }
-                  }}
-                  className={`flex flex-col items-center justify-center px-2 py-1 rounded-lg backdrop-blur-md transition-all ${
-                    p.isEliminated
-                      ? 'bg-black/50 border border-rose-950/60 opacity-40'
-                      : isSelectedTarget
-                      ? 'bg-cyan-950/80 border-2 border-cyan-400 shadow-[0_0_10px_#00f3ff] scale-105 cursor-pointer'
-                      : isSpectatorMode
-                      ? 'bg-black/75 border border-white/15 hover:border-cyan-400/60 cursor-pointer shadow-sm'
-                      : 'bg-black/75 border border-white/15 shadow-sm'
-                  }`}
-                  title={
-                    p.isEliminated
-                      ? `${p.name} (Eliminated) • Latency: ${playerPing}ms`
-                      : isSpectatorMode
-                      ? `Click to track ${p.name} • Latency: ${playerPing}ms`
-                      : `${p.name} • Latency: ${playerPing}ms`
-                  }
-                >
-                  {/* Top: Player Avatar Dot + Name */}
-                  <div className="flex items-center gap-1 max-w-[68px] sm:max-w-[76px]">
-                    <div
-                      className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: p.color, boxShadow: p.isEliminated ? 'none' : `0 0 6px ${p.color}` }}
-                    />
-                    <span className="text-[10px] sm:text-[11px] font-mono font-bold text-white/90 truncate">
-                      {p.name}
-                    </span>
-                    {p.isMe && (
-                      <span className="text-[7.5px] px-1 py-0.2 rounded bg-cyan-400 text-black font-black leading-none shrink-0">
-                        ME
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Middle: Player Lives (수명) */}
-                  <div className="flex items-center justify-center mt-0.5">
-                    {!p.isEliminated ? (
-                      <div className="flex items-center gap-0.5">
-                        {Array.from({ length: p.maxLives }).map((_, li) => (
-                          <div
-                            key={li}
-                            className={`w-1.5 h-1.5 rounded-full transition-all ${
-                              li < p.lives ? 'bg-cyan-400 shadow-[0_0_4px_#00f3ff]' : 'bg-white/15'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-0.5 text-rose-400/80">
-                        <Skull className="w-2.5 h-2.5" />
-                        <span className="text-[7.5px] font-mono font-bold leading-none">OUT</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Bottom: Ping Display (수명 밑으로 배치) */}
-                  <div className="flex items-center justify-center gap-0.5 mt-0.5">
-                    <span
-                      className={`text-[8px] font-mono font-bold leading-none ${
-                        p.isEliminated
-                          ? 'text-white/30'
-                          : playerPing < 45
-                          ? 'text-emerald-400'
-                          : playerPing < 90
-                          ? 'text-cyan-300'
-                          : playerPing < 150
-                          ? 'text-amber-400'
-                          : 'text-rose-400'
-                      }`}
-                    >
-                      {playerPing}ms
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          {/* Eliminated Player Mode Quick Switcher in Top Bar */}
+          {isSaboteur && onToggleSpectatorMode && (
+            <button
+              id="toggle-spectator-top-btn"
+              type="button"
+              onClick={onToggleSpectatorMode}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider border backdrop-blur-md transition-all cursor-pointer shadow-lg ${
+                isSpectatorMode
+                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300 shadow-[0_0_12px_rgba(0,245,255,0.3)] animate-pulse'
+                  : 'bg-rose-950/40 border-rose-500/60 text-rose-300 hover:bg-rose-900/60'
+              }`}
+              title="Toggle Spectator Free-Cam / Saboteur Arsenal (Key: V)"
+            >
+              {isSpectatorMode ? (
+                <>
+                  <Camera className="w-3 h-3 text-cyan-400" />
+                  <span>SPECTATOR CAM</span>
+                  <span className="text-[8px] bg-cyan-950 px-1 py-0.2 rounded text-cyan-300 border border-cyan-400/40">[V]</span>
+                </>
+              ) : (
+                <>
+                  <Skull className="w-3 h-3 text-rose-400" />
+                  <span>SABOTEUR ARSENAL</span>
+                  <span className="text-[8px] bg-rose-950 px-1 py-0.2 rounded text-rose-300 border border-rose-400/40">[V]</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Right: Immersive Stat Pods, Network Latency, & Utilities */}

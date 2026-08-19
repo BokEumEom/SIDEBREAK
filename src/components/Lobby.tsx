@@ -137,6 +137,11 @@ export const Lobby: React.FC<LobbyProps> = ({
       setRageQuitPenalty(null);
     };
 
+    window.addEventListener('side_break_stats_updated', handleStatsUpdate);
+    window.addEventListener('side_break_profile_updated', handleProfileUpdate);
+    window.addEventListener('side_break_achievements_updated', handleAchievementsUpdate);
+    window.addEventListener('side_break_rage_quit_penalty', handlePenaltyUpdate);
+    window.addEventListener('side_break_rage_quit_penalty_cleared', handlePenaltyCleared);
     window.addEventListener('side_out_stats_updated', handleStatsUpdate);
     window.addEventListener('side_out_profile_updated', handleProfileUpdate);
     window.addEventListener('side_out_achievements_updated', handleAchievementsUpdate);
@@ -144,6 +149,11 @@ export const Lobby: React.FC<LobbyProps> = ({
     window.addEventListener('side_out_rage_quit_penalty_cleared', handlePenaltyCleared);
     window.addEventListener('storage', handleStatsUpdate);
     return () => {
+      window.removeEventListener('side_break_stats_updated', handleStatsUpdate);
+      window.removeEventListener('side_break_profile_updated', handleProfileUpdate);
+      window.removeEventListener('side_break_achievements_updated', handleAchievementsUpdate);
+      window.removeEventListener('side_break_rage_quit_penalty', handlePenaltyUpdate);
+      window.removeEventListener('side_break_rage_quit_penalty_cleared', handlePenaltyCleared);
       window.removeEventListener('side_out_stats_updated', handleStatsUpdate);
       window.removeEventListener('side_out_profile_updated', handleProfileUpdate);
       window.removeEventListener('side_out_achievements_updated', handleAchievementsUpdate);
@@ -234,7 +244,7 @@ export const Lobby: React.FC<LobbyProps> = ({
       {/* Main Title Logo */}
       <div className="text-center mb-4 sm:mb-6">
         <h1 className="text-4xl sm:text-6xl font-black italic tracking-tighter text-white uppercase leading-none drop-shadow-[0_0_30px_rgba(0,243,255,0.4)]">
-          Side <span className="text-cyan-400">Out</span>
+          Side <span className="text-cyan-400">Break</span>
         </h1>
         <p className="text-white/60 text-xs sm:text-sm max-w-lg mx-auto mt-1 font-mono tracking-wide">
           8-PLAYER SURVIVAL PONG • DEFEND YOUR WALL • DEPLOY TRAVELLING SABOTAGE
@@ -314,38 +324,38 @@ export const Lobby: React.FC<LobbyProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Primary Navigation Tabs: Battle Lobby vs Global Stats vs Milestones & Badges */}
+      {/* Primary Navigation Tabs: Mobile-First Single-Row Grid */}
       <div
         id="lobby-nav-tabs"
-        className="flex items-center gap-2 p-1.5 rounded-2xl bg-black/80 backdrop-blur-xl border border-white/15 mb-6 shadow-xl flex-wrap justify-center"
+        className="w-full max-w-2xl grid grid-cols-3 gap-1 sm:gap-2 p-1 sm:p-1.5 rounded-2xl bg-black/85 backdrop-blur-xl border border-white/15 mb-6 shadow-2xl"
       >
         <button
           id="tab-battle-lobby"
           type="button"
           onClick={() => setActiveTab('lobby')}
-          className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-mono text-xs sm:text-sm font-bold uppercase transition-all cursor-pointer ${
+          className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl font-mono text-[11px] xs:text-xs sm:text-sm font-bold uppercase transition-all cursor-pointer whitespace-nowrap min-w-0 ${
             activeTab === 'lobby'
               ? 'bg-cyan-500/25 border border-cyan-400 text-cyan-300 shadow-[0_0_15px_rgba(0,245,255,0.3)]'
               : 'text-white/60 hover:text-white hover:bg-white/5 border border-transparent'
           }`}
         >
-          <Swords className="w-4 h-4 text-cyan-400" />
-          <span>Battle Arena ({players.length}/8)</span>
+          <Swords className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-400 shrink-0" />
+          <span className="truncate">Arena <span className="text-[10px] opacity-75 font-normal">({players.length}/8)</span></span>
         </button>
 
         <button
           id="tab-global-stats"
           type="button"
           onClick={() => setActiveTab('global_stats')}
-          className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-mono text-xs sm:text-sm font-bold uppercase transition-all cursor-pointer ${
+          className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl font-mono text-[11px] xs:text-xs sm:text-sm font-bold uppercase transition-all cursor-pointer whitespace-nowrap min-w-0 ${
             activeTab === 'global_stats'
               ? 'bg-amber-500/25 border border-amber-400 text-amber-300 shadow-[0_0_15px_rgba(255,184,0,0.3)]'
               : 'text-white/60 hover:text-white hover:bg-white/5 border border-transparent'
           }`}
         >
-          <Trophy className="w-4 h-4 text-amber-400" />
-          <span>Leaderboard</span>
-          <span className="hidden sm:inline-block px-1.5 py-0.2 rounded bg-amber-400 text-black text-[9px] font-black uppercase">
+          <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+          <span className="truncate">Leaderboard</span>
+          <span className="hidden md:inline-block px-1.5 py-0.2 rounded bg-amber-400 text-black text-[9px] font-black uppercase shrink-0">
             LIVE
           </span>
         </button>
@@ -354,12 +364,12 @@ export const Lobby: React.FC<LobbyProps> = ({
           id="tab-achievements-btn"
           type="button"
           onClick={() => setIsAchievementsModalOpen(true)}
-          className="flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-mono text-xs sm:text-sm font-bold uppercase transition-all cursor-pointer text-white/70 hover:text-white hover:bg-white/10 border border-white/10 hover:border-amber-400/50 group"
+          className="flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-2 sm:py-2.5 rounded-xl font-mono text-[11px] xs:text-xs sm:text-sm font-bold uppercase transition-all cursor-pointer text-white/70 hover:text-white hover:bg-white/10 border border-white/10 hover:border-amber-400/50 group whitespace-nowrap min-w-0"
           title="View Milestones & Earned Badges"
         >
-          <Award className="w-4 h-4 text-amber-400 group-hover:scale-110 transition-transform" />
-          <span>Achievements</span>
-          <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold border border-amber-500/40">
+          <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 group-hover:scale-110 transition-transform shrink-0" />
+          <span className="truncate">Achievements</span>
+          <span className="hidden xs:inline-block px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 text-[9px] sm:text-[10px] font-bold border border-amber-500/40 shrink-0">
             {achievementsProgress.filter((a) => a.unlocked).length}/{achievementsProgress.length}
           </span>
         </button>
