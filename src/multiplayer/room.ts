@@ -93,9 +93,18 @@ export class NetworkRoom {
 
   private connectDirectWebSocket(playerName: string) {
     try {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const host = window.location.host;
-      const wsUrl = `${protocol}//${host}/ws?room=${encodeURIComponent(this.roomId)}&peer=${encodeURIComponent(this.peerId)}&name=${encodeURIComponent(playerName)}`;
+      const customWsEndpoint = (import.meta as any).env?.VITE_WS_URL;
+      let wsUrl = '';
+
+      if (customWsEndpoint) {
+        const separator = customWsEndpoint.includes('?') ? '&' : '?';
+        wsUrl = `${customWsEndpoint}${separator}room=${encodeURIComponent(this.roomId)}&peer=${encodeURIComponent(this.peerId)}&name=${encodeURIComponent(playerName)}`;
+      } else {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const host = window.location.host;
+        wsUrl = `${protocol}//${host}/ws?room=${encodeURIComponent(this.roomId)}&peer=${encodeURIComponent(this.peerId)}&name=${encodeURIComponent(playerName)}`;
+      }
+
       const ws = new WebSocket(wsUrl);
       this.ws = ws;
 
