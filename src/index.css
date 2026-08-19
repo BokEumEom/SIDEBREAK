@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@layer utilities {
+  @keyframes glow {
+    0%, 100% {
+      filter: drop-shadow(0 0 6px currentColor);
+    }
+    50% {
+      filter: drop-shadow(0 0 16px currentColor);
+    }
+  }
+
+  @keyframes pulse-slow {
+    0%, 100% {
+      transform: scale(1);
+      opacity: 0.8;
+    }
+    50% {
+      transform: scale(1.04);
+      opacity: 1;
+    }
+  }
+
+  @keyframes scanline {
+    0% {
+      background-position: 0 0;
+    }
+    100% {
+      background-position: 0 100%;
+    }
+  }
+
+  .neon-border {
+    box-shadow: 0 0 15px rgba(0, 243, 255, 0.25), inset 0 0 15px rgba(0, 243, 255, 0.15);
+  }
+
+  .neon-border-pink {
+    box-shadow: 0 0 15px rgba(255, 0, 127, 0.25), inset 0 0 15px rgba(255, 0, 127, 0.15);
+  }
+
+  .trap-btn {
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .trap-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: #00f3ff;
+    box-shadow: 0 0 16px rgba(0, 243, 255, 0.3);
+  }
+
+  .saboteur-overlay {
+    background: radial-gradient(circle at center, rgba(255, 0, 60, 0.12) 0%, rgba(10, 5, 10, 0.85) 70%, rgba(5, 5, 5, 0.98) 100%);
+  }
+
+  .atmosphere-vignette {
+    background: radial-gradient(circle at center, rgba(0, 243, 255, 0.03) 0%, rgba(5, 7, 15, 0.4) 50%, rgba(5, 5, 5, 0.95) 100%);
+  }
+}
+
+body {
+  font-family: 'Chakra Petch', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: #050505;
+  color: #e0e0e0;
+}
+
+code, pre, .font-mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
