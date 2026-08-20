@@ -8,12 +8,14 @@ import {
   ARENA_AESTHETICS,
   SpectatorTrackingTarget,
   NetworkStats,
+  PerformanceStats,
   GhostPaddleIndicator,
   ChatMessage,
 } from '../types';
-import { NetworkLatencyWidget } from './NetworkLatencyWidget';
 import { AudioVisualizer } from './AudioVisualizer';
 import { GameChat } from './GameChat';
+import { PerformanceOverlay } from './PerformanceOverlay';
+import { SpectatorSurvivorList } from './SpectatorSurvivorList';
 import {
   Volume2,
   VolumeX,
@@ -40,6 +42,8 @@ import {
   AlertTriangle,
   ShieldAlert,
   X,
+  Activity,
+  Gauge,
 } from 'lucide-react';
 import { getLifetimeStats } from '../services/storage';
 
@@ -65,6 +69,7 @@ interface GameHUDProps {
   chaosEventActive?: boolean;
   chaosRemainingTime?: number;
   networkStats?: NetworkStats | null;
+  performanceStats?: PerformanceStats | null;
   roomId?: string;
   ghostIndicators?: GhostPaddleIndicator[];
   chatMessages?: ChatMessage[];
@@ -93,12 +98,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   chaosEventActive = false,
   chaosRemainingTime = 0,
   networkStats = null,
+  performanceStats = null,
   roomId = 'side-out-arena',
   ghostIndicators = [],
   chatMessages = [],
   onSendChatMessage,
 }) => {
   const [showAbandonConfirmModal, setShowAbandonConfirmModal] = React.useState(false);
+  const [showPerfOverlay, setShowPerfOverlay] = React.useState(false);
   const [currentStreak, setCurrentStreak] = React.useState<number>(() => getLifetimeStats().winStreak || 0);
 
   const alivePlayers = players.filter((p) => !p.isEliminated);
@@ -279,13 +286,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
           </div>
 
-          {/* Real-time Network Latency & Peer Status Corner Display */}
-          <NetworkLatencyWidget
-            stats={networkStats}
-            players={players}
-            roomId={roomId}
-          />
-
           {/* Real-time BGM Audio Frequency Spectrum Visualizer */}
           <AudioVisualizer
             arenaAesthetic={arenaAesthetic}
@@ -297,6 +297,37 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
           {/* Quick Actions */}
           <div className="flex items-center gap-1 sm:gap-1.5 ml-0.5">
+            {/* Toggle Performance Overlay (Frametime & Latency) */}
+            {(() => {
+              const ping = networkStats?.ping ?? 18;
+              const pingColor =
+                ping <= 50
+                  ? { border: 'border-emerald-400', text: 'text-emerald-300', dot: 'bg-emerald-400' }
+                  : ping <= 100
+                  ? { border: 'border-amber-400', text: 'text-amber-300', dot: 'bg-amber-400' }
+                  : { border: 'border-rose-400', text: 'text-rose-300', dot: 'bg-rose-400' };
+
+              return (
+                <button
+                  id="toggle-perf-overlay-btn"
+                  type="button"
+                  onClick={() => setShowPerfOverlay((prev) => !prev)}
+                  className={`relative p-1.5 sm:p-2 rounded-lg sm:rounded-xl backdrop-blur-md border transition-all cursor-pointer ${
+                    showPerfOverlay
+                      ? `bg-emerald-500/25 ${pingColor.border} ${pingColor.text} shadow-[0_0_12px_rgba(52,211,153,0.4)]`
+                      : `bg-black/80 border-white/10 hover:${pingColor.border} text-white/70 hover:${pingColor.text}`
+                  }`}
+                  title={`Performance & Latency Monitor (${ping}ms) [F3 / P]`}
+                >
+                  <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
+                  <span
+                    className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ${pingColor.dot} shadow-sm ring-1 ring-black/50`}
+                    title={`Ping: ${ping}ms`}
+                  />
+                </button>
+              );
+            })()}
+
             <button
               id="toggle-sound-hud-btn"
               type="button"
@@ -321,6 +352,17 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
         </div>
       </motion.header>
+
+      {/* Toggleable Performance Overlay (Frametime & WebSocket Latency) */}
+      <PerformanceOverlay
+        perfStats={performanceStats}
+        networkStats={networkStats}
+        players={players}
+        roomId={roomId}
+        isOpen={showPerfOverlay}
+        onToggle={() => setShowPerfOverlay((prev) => !prev)}
+        className="absolute top-16 sm:top-20 right-2 sm:right-6 z-30"
+      />
 
       {/* Floating Ghost Indicators HUD Overlay */}
       <AnimatePresence>
@@ -390,7 +432,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Center Alert Banner (when eliminated) */}
+      {/* Center Alert Banner & Survivor Pilot Quick Snapper (when eliminated) */}
       <AnimatePresence mode="wait">
         {isSaboteur && (
           <motion.div
@@ -399,19 +441,29 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.82, opacity: 0, y: 10 }}
             transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-            className="pointer-events-none flex flex-col items-center justify-center my-auto"
+            className="pointer-events-none flex flex-col items-center justify-center my-auto gap-3 max-w-2xl px-2"
           >
             {isSpectatorMode ? (
-              <div className="flex flex-col items-center gap-1 bg-black/70 backdrop-blur-md px-5 py-2.5 rounded-2xl border border-cyan-500/40 shadow-[0_0_20px_rgba(0,245,255,0.15)]">
-                <div className="flex items-center gap-2">
-                  <Radio className="w-4 h-4 text-cyan-400 animate-pulse" />
-                  <span className="text-sm sm:text-base font-mono font-bold text-cyan-300 uppercase tracking-widest">
-                    SPECTATOR CAM ACTIVE
+              <div className="flex flex-col items-center gap-2">
+                <div className="flex flex-col items-center gap-1 bg-black/75 backdrop-blur-md px-5 py-2.5 rounded-2xl border border-cyan-500/40 shadow-[0_0_20px_rgba(0,245,255,0.15)]">
+                  <div className="flex items-center gap-2">
+                    <Radio className="w-4 h-4 text-cyan-400 animate-pulse" />
+                    <span className="text-sm sm:text-base font-mono font-bold text-cyan-300 uppercase tracking-widest">
+                      SPECTATOR CAM ACTIVE
+                    </span>
+                  </div>
+                  <span className="text-[10px] sm:text-xs text-white/60 font-mono text-center">
+                    Click any Pilot below to snap camera • Drag to Pan • Wheel to Zoom • [V] for Saboteur Arsenal
                   </span>
                 </div>
-                <span className="text-[10px] sm:text-xs text-white/60 font-mono text-center">
-                  Drag to Pan • Wheel to Zoom • [WASD / Arrows] Roam • Press [V] for Saboteur Arsenal
-                </span>
+
+                {/* Top Interactive Survivor Pilots Quick Bar */}
+                <SpectatorSurvivorList
+                  alivePlayers={alivePlayers}
+                  spectatorTarget={spectatorTarget}
+                  onSelectSpectatorTarget={(target) => onSelectSpectatorTarget && onSelectSpectatorTarget(target)}
+                  variant="top-banner"
+                />
               </div>
             ) : (
               <div className="text-center animate-pulse">
@@ -448,96 +500,135 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 exit={{ opacity: 0, scale: 0.94, y: 15 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 30 }}
                 id="spectator-camera-deck"
-                className="pointer-events-auto bg-black/85 backdrop-blur-xl border border-cyan-500/40 rounded-3xl p-3 sm:p-4 flex flex-wrap items-center justify-center gap-3 sm:gap-5 shadow-[0_0_30px_rgba(0,245,255,0.15)]"
+                className="pointer-events-auto bg-black/90 backdrop-blur-xl border border-cyan-500/40 rounded-3xl p-3 sm:p-4 flex flex-col items-center justify-center gap-3 shadow-[0_0_35px_rgba(0,245,255,0.18)] max-w-4xl w-full mx-2"
               >
-                {/* Camera Mode Indicator & Arm Arsenal Switch */}
-                <div className="flex items-center gap-2">
-                  <button
-                    id="switch-to-saboteur-btn"
-                    type="button"
-                    onClick={onToggleSpectatorMode}
-                    className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-rose-950/60 border border-rose-500/80 hover:bg-rose-900/80 text-rose-200 text-xs font-mono font-bold transition-all shadow-md cursor-pointer hover:scale-105"
-                    title="Switch back to Saboteur Trap Arsenal (Key: V)"
-                  >
-                    <Skull className="w-4 h-4 text-rose-400" />
-                    <span>ARM TRAPS [V]</span>
-                  </button>
-                </div>
-
-                <div className="hidden sm:block h-10 w-[1px] bg-white/10" />
-
-                {/* Camera Tracking Modes */}
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  <button
-                    id="spectator-target-free"
-                    type="button"
-                    onClick={() => onSelectSpectatorTarget && onSelectSpectatorTarget('free')}
-                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-mono font-bold border transition-all cursor-pointer ${
-                      spectatorTarget === 'free'
-                        ? 'bg-cyan-500/25 border-cyan-400 text-cyan-300 shadow-[0_0_12px_rgba(0,245,255,0.3)]'
-                        : 'bg-white/5 border-white/10 text-white/70 hover:border-cyan-400/60 hover:text-white'
-                    }`}
-                    title="Free-Roaming Camera (Drag / WASD / Arrow keys to move)"
-                  >
-                    <Move className="w-3.5 h-3.5" />
-                    <span>FREE ROAM</span>
-                  </button>
-
-                  <button
-                    id="spectator-target-ball"
-                    type="button"
-                    onClick={() => onSelectSpectatorTarget && onSelectSpectatorTarget('ball')}
-                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-mono font-bold border transition-all cursor-pointer ${
-                      spectatorTarget === 'ball'
-                        ? 'bg-cyan-500/25 border-cyan-400 text-cyan-300 shadow-[0_0_12px_rgba(0,245,255,0.3)]'
-                        : 'bg-white/5 border-white/10 text-white/70 hover:border-cyan-400/60 hover:text-white'
-                    }`}
-                    title="Auto-Track Kinetic Ball"
-                  >
-                    <Crosshair className="w-3.5 h-3.5 text-pink-400" />
-                    <span>TRACK BALL</span>
-                  </button>
-                </div>
-
-                <div className="hidden sm:block h-10 w-[1px] bg-white/10" />
-
-                {/* Zoom & Viewport Reset Controls */}
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  <button
-                    id="spectator-zoom-out-btn"
-                    type="button"
-                    onClick={() => onAdjustZoom && onAdjustZoom(-0.2)}
-                    className="p-2 rounded-xl bg-white/5 border border-white/10 hover:border-cyan-400 text-white/80 hover:text-white transition-all cursor-pointer"
-                    title="Zoom Out (Wheel Down / Minus Key)"
-                  >
-                    <ZoomOut className="w-3.5 h-3.5" />
-                  </button>
-
-                  <div className="px-2.5 py-1 rounded-lg bg-black/60 border border-white/10 font-mono text-xs font-bold text-cyan-400 min-w-[54px] text-center">
-                    {Math.round(spectatorZoom * 100)}%
+                {/* Upper Controls Row: Mode Toggle, Quick Tracking, Ghost Messages, Zoom */}
+                <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4 w-full">
+                  {/* Camera Mode Indicator & Arm Arsenal Switch */}
+                  <div className="flex items-center gap-2">
+                    <button
+                      id="switch-to-saboteur-btn"
+                      type="button"
+                      onClick={onToggleSpectatorMode}
+                      className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-rose-950/60 border border-rose-500/80 hover:bg-rose-900/80 text-rose-200 text-xs font-mono font-bold transition-all shadow-md cursor-pointer hover:scale-105"
+                      title="Switch back to Saboteur Trap Arsenal (Key: V)"
+                    >
+                      <Skull className="w-4 h-4 text-rose-400" />
+                      <span>ARM TRAPS [V]</span>
+                    </button>
                   </div>
 
-                  <button
-                    id="spectator-zoom-in-btn"
-                    type="button"
-                    onClick={() => onAdjustZoom && onAdjustZoom(0.2)}
-                    className="p-2 rounded-xl bg-white/5 border border-white/10 hover:border-cyan-400 text-white/80 hover:text-white transition-all cursor-pointer"
-                    title="Zoom In (Wheel Up / Plus Key)"
-                  >
-                    <ZoomIn className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="hidden sm:block h-8 w-[1px] bg-white/10" />
 
-                  <button
-                    id="spectator-reset-cam-btn"
-                    type="button"
-                    onClick={onResetCamera}
-                    className="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 hover:border-cyan-400 text-white/80 hover:text-white text-xs font-mono transition-all cursor-pointer"
-                    title="Reset Camera to Center (Key: R or Space)"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">RESET</span>
-                  </button>
+                  {/* Camera Global Tracking Modes */}
+                  <div className="flex items-center gap-1.5 sm:gap-2">
+                    <button
+                      id="spectator-target-free"
+                      type="button"
+                      onClick={() => onSelectSpectatorTarget && onSelectSpectatorTarget('free')}
+                      className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-mono font-bold border transition-all cursor-pointer ${
+                        spectatorTarget === 'free'
+                          ? 'bg-cyan-500/25 border-cyan-400 text-cyan-300 shadow-[0_0_12px_rgba(0,245,255,0.3)]'
+                          : 'bg-white/5 border-white/10 text-white/70 hover:border-cyan-400/60 hover:text-white'
+                      }`}
+                      title="Free-Roaming Camera (Drag / WASD / Arrow keys to move) [Key: 1]"
+                    >
+                      <Move className="w-3.5 h-3.5" />
+                      <span>FREE ROAM [1]</span>
+                    </button>
+
+                    <button
+                      id="spectator-target-ball"
+                      type="button"
+                      onClick={() => onSelectSpectatorTarget && onSelectSpectatorTarget('ball')}
+                      className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-mono font-bold border transition-all cursor-pointer ${
+                        spectatorTarget === 'ball'
+                          ? 'bg-cyan-500/25 border-cyan-400 text-cyan-300 shadow-[0_0_12px_rgba(0,245,255,0.3)]'
+                          : 'bg-white/5 border-white/10 text-white/70 hover:border-cyan-400/60 hover:text-white'
+                      }`}
+                      title="Auto-Track Kinetic Ball [Key: 2]"
+                    >
+                      <Crosshair className="w-3.5 h-3.5 text-pink-400" />
+                      <span>TRACK BALL [2]</span>
+                    </button>
+                  </div>
+
+                  <div className="hidden sm:block h-8 w-[1px] bg-white/10" />
+
+                  {/* Ghost Message Quick Broadcast Chips for Spectators */}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-mono font-bold text-purple-300 flex items-center gap-1 hidden md:flex">
+                      <Ghost className="w-3 h-3 animate-pulse" /> WHISPER:
+                    </span>
+                    {[
+                      { label: '👻 Haunt', text: 'Boo! Haunting your wall! 👻' },
+                      { label: '💀 Void', text: 'Join me in the ethereal void... 💀' },
+                      { label: '⚠️ Trap', text: 'Beware of the kinetic trap! ⚠️' },
+                    ].map((chip, idx) => (
+                      <button
+                        key={idx}
+                        id={`spectator-ghost-chip-${idx}`}
+                        type="button"
+                        onClick={() => onSendChatMessage && onSendChatMessage(chip.text)}
+                        className="px-2 py-1.5 rounded-xl bg-purple-950/60 hover:bg-purple-600/40 border border-purple-500/40 hover:border-purple-300 text-purple-200 hover:text-white text-[10px] font-mono font-bold transition-all cursor-pointer shadow-[0_0_8px_rgba(168,85,247,0.25)] hover:scale-105"
+                        title={`Send Ghost Message: "${chip.text}"`}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="hidden sm:block h-8 w-[1px] bg-white/10" />
+
+                  {/* Zoom & Viewport Reset Controls */}
+                  <div className="flex items-center gap-1.5 sm:gap-2">
+                    <button
+                      id="spectator-zoom-out-btn"
+                      type="button"
+                      onClick={() => onAdjustZoom && onAdjustZoom(-0.2)}
+                      className="p-2 rounded-xl bg-white/5 border border-white/10 hover:border-cyan-400 text-white/80 hover:text-white transition-all cursor-pointer"
+                      title="Zoom Out (Wheel Down / Minus Key)"
+                    >
+                      <ZoomOut className="w-3.5 h-3.5" />
+                    </button>
+
+                    <div className="px-2.5 py-1 rounded-lg bg-black/60 border border-white/10 font-mono text-xs font-bold text-cyan-400 min-w-[54px] text-center">
+                      {Math.round(spectatorZoom * 100)}%
+                    </div>
+
+                    <button
+                      id="spectator-zoom-in-btn"
+                      type="button"
+                      onClick={() => onAdjustZoom && onAdjustZoom(0.2)}
+                      className="p-2 rounded-xl bg-white/5 border border-white/10 hover:border-cyan-400 text-white/80 hover:text-white transition-all cursor-pointer"
+                      title="Zoom In (Wheel Up / Plus Key)"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      id="spectator-reset-cam-btn"
+                      type="button"
+                      onClick={onResetCamera}
+                      className="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 hover:border-cyan-400 text-white/80 hover:text-white text-xs font-mono transition-all cursor-pointer"
+                      title="Reset Camera to Center (Key: R or Space)"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">RESET</span>
+                    </button>
+                  </div>
                 </div>
+
+                {/* Divider */}
+                <div className="w-full h-[1px] bg-gradient-to-r from-transparent via-cyan-500/30 to-transparent" />
+
+                {/* Lower Row: Full Interactive Remaining Survivor Pilots List */}
+                <SpectatorSurvivorList
+                  alivePlayers={alivePlayers}
+                  spectatorTarget={spectatorTarget}
+                  onSelectSpectatorTarget={(target) => onSelectSpectatorTarget && onSelectSpectatorTarget(target)}
+                  variant="dock-panel"
+                />
               </motion.div>
             ) : (
               /* =========================================================================
@@ -675,6 +766,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           onSendMessage={onSendChatMessage || (() => {})}
           localPlayer={localPlayer}
           soundMuted={soundMuted}
+          isSpectatorMode={isSpectatorMode}
         />
       </div>
 

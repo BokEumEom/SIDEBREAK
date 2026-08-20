@@ -812,6 +812,52 @@ class SoundEngine {
     osc.stop(t + 0.2);
   }
 
+  public playClick() {
+    if (this.sfxMuted) return;
+    this.initContext();
+    if (!this.ctx || !this.masterGain) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(600, t);
+    osc.frequency.exponentialRampToValueAtTime(1200, t + 0.04);
+
+    gain.gain.setValueAtTime(0.2, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+
+    osc.start(t);
+    osc.stop(t + 0.05);
+  }
+
+  public playSpectatorSnap() {
+    if (this.sfxMuted) return;
+    this.initContext();
+    if (!this.ctx || !this.masterGain) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(800, t);
+    osc.frequency.exponentialRampToValueAtTime(1600, t + 0.06);
+
+    gain.gain.setValueAtTime(0.3, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+
+    osc.start(t);
+    osc.stop(t + 0.08);
+  }
+
   public playChaosEventStart() {
     if (this.sfxMuted) return;
     this.initContext();
@@ -950,6 +996,34 @@ class SoundEngine {
 
     osc.start(t);
     osc.stop(t + 0.14);
+  }
+
+  public playGhostChatSound() {
+    if (this.sfxMuted) return;
+    this.initContext();
+    if (!this.ctx || !this.masterGain) return;
+
+    const t = this.ctx.currentTime;
+    // Ethereal spectral chime with shimmer
+    const freqs = [659.25, 830.61, 987.77, 1318.51]; // E5, G#5, B5, E6
+    freqs.forEach((freq, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq - 15, t + idx * 0.05);
+      osc.frequency.exponentialRampToValueAtTime(freq + 10, t + idx * 0.05 + 0.35);
+
+      gain.gain.setValueAtTime(0.08, t + idx * 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.05 + 0.55);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+
+      osc.start(t + idx * 0.05);
+      osc.stop(t + idx * 0.05 + 0.6);
+    });
   }
 
   public playPenaltySound() {

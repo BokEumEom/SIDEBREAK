@@ -658,6 +658,17 @@ export interface NetworkStats {
   packetLossPercent: number;
 }
 
+export interface PerformanceStats {
+  fps: number;
+  frameTime: number; // in ms
+  minFrameTime: number;
+  maxFrameTime: number;
+  avgFrameTime: number;
+  frameHistory: number[]; // rolling history of frame times (ms)
+  droppedFrames: number;
+  low1PercentFps: number;
+}
+
 export type PilotAvatarId =
   | 'quantum_atom'
   | 'plasma_bolt'
@@ -1162,6 +1173,7 @@ export interface ChatMessage {
   text: string;
   timestamp: number;
   isSystem?: boolean;
+  isGhost?: boolean;
 }
 
 

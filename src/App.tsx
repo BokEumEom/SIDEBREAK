@@ -23,6 +23,7 @@ import {
   ChaosObstacle,
   ChaosObstacleShape,
   NetworkStats,
+  PerformanceStats,
   PilotAvatarId,
   BannerGradientId,
   GhostPaddleIndicator,
@@ -195,6 +196,48 @@ export default function App() {
   const arenaCenterRef = useRef<{ x: number; y: number }>({ x: 400, y: 350 });
   const activeVerticesRef = useRef<ArenaVertex[]>([]);
 
+  // Instant Spectator Camera Snap & Tracking Handler
+  const handleSelectSpectatorTarget = useCallback((target: SpectatorTrackingTarget) => {
+    setSpectatorTarget(target);
+    spectatorTargetRef.current = target;
+
+    if (target === 'free') {
+      return;
+    }
+
+    if (target === 'ball') {
+      if (ballRef.current) {
+        const center = arenaCenterRef.current;
+        spectatorOffsetRef.current = {
+          x: center.x - ballRef.current.x,
+          y: center.y - ballRef.current.y,
+        };
+        sound.playClick();
+      }
+      return;
+    }
+
+    // Instantly snap the camera to the selected player's current wall midpoint position
+    const targetPlayer = playersRef.current.find((p) => p.id === target && !p.isEliminated);
+    if (targetPlayer) {
+      const vertices = activeVerticesRef.current;
+      const vertIdx = vertices.findIndex((v) => v.playerId === targetPlayer.id);
+      if (vertIdx !== -1) {
+        const count = vertices.length;
+        const v0 = vertices[vertIdx];
+        const v1 = vertices[(vertIdx + 1) % count];
+        const seg = getPaddleSegment(v0, v1, targetPlayer.paddlePos, targetPlayer.paddleWidth);
+        const center = arenaCenterRef.current;
+        // Instant snap
+        spectatorOffsetRef.current = {
+          x: center.x - seg.center.x,
+          y: center.y - seg.center.y,
+        };
+        sound.playClick();
+      }
+    }
+  }, []);
+
   // Chaos Event State (60s mark rare event)
   const chaosEventRef = useRef<ChaosEventState>({
     active: false,
@@ -218,6 +261,19 @@ export default function App() {
     return params.get('room') || 'side-out-' + Math.floor(1000 + Math.random() * 9000);
   });
   const [networkStats, setNetworkStats] = useState<NetworkStats | null>(null);
+  const [performanceStats, setPerformanceStats] = useState<PerformanceStats>({
+    fps: 60,
+    frameTime: 16.6,
+    minFrameTime: 16.6,
+    maxFrameTime: 16.6,
+    avgFrameTime: 16.6,
+    frameHistory: Array(30).fill(16.6),
+    droppedFrames: 0,
+    low1PercentFps: 60,
+  });
+  const perfHistoryRef = useRef<number[]>([]);
+  const lastPerfUpdateRef = useRef<number>(0);
+  const frameTimesAccumRef = useRef<{ times: number[]; dropped: number }>({ times: [], dropped: 0 });
 
   // Spawn Particle Helper
   const spawnParticles = useCallback((
@@ -412,7 +468,11 @@ export default function App() {
           }, 3800);
         } else if (msg.type === 'chat_message' && msg.message) {
           setChatMessages((prev) => [...prev.slice(-49), msg.message]);
-          sound.playChatSound();
+          if (msg.message.isGhost) {
+            sound.playGhostChatSound();
+          } else {
+            sound.playChatSound();
+          }
         } else if (msg.type === 'shift_aesthetic' && msg.aesthetic) {
           setArenaAesthetic(msg.aesthetic);
         } else if (msg.type === 'start_game') {
@@ -561,20 +621,26 @@ export default function App() {
   }, [arenaAesthetic]);
 
   // Send in-game text message via network broadcast
-  const handleSendChatMessage = useCallback((text: string) => {
+  const handleSendChatMessage = useCallback((text: string, isGhostExplicit?: boolean) => {
     if (!text.trim()) return;
     const myPlayer = playersRef.current.find((p) => p.isMe) || playersRef.current[0];
+    const isGhost = isGhostExplicit !== undefined ? isGhostExplicit : (myPlayer?.isEliminated ?? false);
     const newMsg: ChatMessage = {
       id: 'msg_' + Math.random().toString(36).substring(2, 9),
       senderId: myPlayer?.id || roomRef.current?.peerId || 'local_me',
       senderName: myPlayer?.name || localName || 'Pilot',
-      senderColor: myPlayer?.color || localColor || '#00F5FF',
+      senderColor: isGhost ? '#C084FC' : (myPlayer?.color || localColor || '#00F5FF'),
       text: text.trim(),
       timestamp: Date.now(),
+      isGhost,
     };
 
     setChatMessages((prev) => [...prev.slice(-49), newMsg]);
-    sound.playChatSound();
+    if (isGhost) {
+      sound.playGhostChatSound();
+    } else {
+      sound.playChatSound();
+    }
 
     if (roomRef.current) {
       roomRef.current.broadcast({
@@ -895,12 +961,32 @@ export default function App() {
           return;
         }
         if (key === '1') {
-          setSpectatorTarget('free');
+          handleSelectSpectatorTarget('free');
           return;
         }
         if (key === '2') {
-          setSpectatorTarget('ball');
+          handleSelectSpectatorTarget('ball');
           return;
+        }
+        if (key === 'tab') {
+          e.preventDefault();
+          const alive = playersRef.current.filter((p) => !p.isEliminated);
+          if (alive.length > 0) {
+            const currentIdx = alive.findIndex((p) => p.id === spectatorTargetRef.current);
+            const nextIdx = (currentIdx + 1) % alive.length;
+            handleSelectSpectatorTarget(alive[nextIdx].id);
+          }
+          return;
+        }
+        // Numeric hotkeys 3-9 for jumping straight to surviving pilots
+        const num = parseInt(key, 10);
+        if (!isNaN(num) && num >= 3 && num <= 9) {
+          const alive = playersRef.current.filter((p) => !p.isEliminated);
+          const targetIdx = num - 3;
+          if (alive[targetIdx]) {
+            handleSelectSpectatorTarget(alive[targetIdx].id);
+            return;
+          }
         }
       }
 
@@ -920,7 +1006,7 @@ export default function App() {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [handleToggleSpectatorMode, handleResetCamera, handleAdjustZoom]);
+  }, [handleToggleSpectatorMode, handleResetCamera, handleAdjustZoom, handleSelectSpectatorTarget]);
 
   // Mouse & Touch Pointer Handling (Supports Paddle Control, Trap Placement, & Spectator Free-Roam Pan)
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1022,8 +1108,49 @@ export default function App() {
     let lastTime = performance.now();
 
     const gameLoop = (time: number) => {
-      const dt = Math.min(0.05, (time - lastTime) / 1000);
+      const frameDuration = Math.max(0.1, time - lastTime);
+      const dt = Math.min(0.05, frameDuration / 1000);
       lastTime = time;
+
+      // Collect performance telemetry
+      frameTimesAccumRef.current.times.push(frameDuration);
+      if (frameDuration > 22) {
+        frameTimesAccumRef.current.dropped++;
+      }
+
+      // Throttle React state updates to every 250ms for low overhead
+      if (time - lastPerfUpdateRef.current >= 250) {
+        lastPerfUpdateRef.current = time;
+        const recentTimes = frameTimesAccumRef.current.times;
+        if (recentTimes.length > 0) {
+          const sum = recentTimes.reduce((a, b) => a + b, 0);
+          const avg = sum / recentTimes.length;
+          const currentFps = Math.min(144, Math.max(1, 1000 / avg));
+          const minFt = Math.min(...recentTimes);
+          const maxFt = Math.max(...recentTimes);
+
+          // 1% low framerate calculation
+          const sorted = [...recentTimes].sort((a, b) => b - a);
+          const lowIdx = Math.max(0, Math.floor(sorted.length * 0.05));
+          const lowFt = sorted[lowIdx] || avg;
+          const low1Fps = Math.min(144, Math.max(1, 1000 / lowFt));
+
+          perfHistoryRef.current = [...perfHistoryRef.current, avg].slice(-30);
+
+          setPerformanceStats({
+            fps: currentFps,
+            frameTime: avg,
+            minFrameTime: minFt,
+            maxFrameTime: maxFt,
+            avgFrameTime: avg,
+            frameHistory: [...perfHistoryRef.current],
+            droppedFrames: frameTimesAccumRef.current.dropped,
+            low1PercentFps: Math.round(low1Fps),
+          });
+
+          frameTimesAccumRef.current.times = [];
+        }
+      }
 
       const currentPlayers = playersRef.current;
       const alivePlayers = currentPlayers.filter((p) => !p.isEliminated);
@@ -1174,6 +1301,16 @@ export default function App() {
                 const targetY = center.y - midY;
                 spectatorOffsetRef.current.x += (targetX - spectatorOffsetRef.current.x) * Math.min(1, dt * 5.0);
                 spectatorOffsetRef.current.y += (targetY - spectatorOffsetRef.current.y) * Math.min(1, dt * 5.0);
+              }
+            } else {
+              // Fallback to next survivor or ball if tracked player was eliminated
+              const nextAlive = currentPlayers.find((p) => !p.isEliminated);
+              if (nextAlive) {
+                setSpectatorTarget(nextAlive.id);
+                spectatorTargetRef.current = nextAlive.id;
+              } else {
+                setSpectatorTarget('free');
+                spectatorTargetRef.current = 'free';
               }
             }
           } else if (!isPanningRef.current) {
@@ -1830,13 +1967,14 @@ export default function App() {
               isSpectatorMode={isSpectatorMode}
               onToggleSpectatorMode={handleToggleSpectatorMode}
               spectatorTarget={spectatorTarget}
-              onSelectSpectatorTarget={setSpectatorTarget}
+              onSelectSpectatorTarget={handleSelectSpectatorTarget}
               spectatorZoom={spectatorZoom}
               onAdjustZoom={handleAdjustZoom}
               onResetCamera={handleResetCamera}
               chaosEventActive={chaosEventActive}
               chaosRemainingTime={chaosRemainingTime}
               networkStats={networkStats}
+              performanceStats={performanceStats}
               roomId={roomId}
               ghostIndicators={ghostIndicators}
               chatMessages={chatMessages}
