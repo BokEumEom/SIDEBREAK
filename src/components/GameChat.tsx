@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ChatMessage, Player } from '../types';
 import {
@@ -60,8 +60,20 @@ export const GameChat: React.FC<GameChatProps> = ({
   const [isGhostWhisper, setIsGhostWhisper] = useState(isEliminated);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const previewTimeoutRef = useRef<number | null>(null);
+
+  // Reliable smooth scroll to bottom helper
+  const scrollToBottom = useCallback((smooth = true) => {
+    if (messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTo({
+        top: messagesContainerRef.current.scrollHeight,
+        behavior: smooth ? 'smooth' : 'auto',
+      });
+    }
+    messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'end' });
+  }, []);
 
   // Sync ghost mode with elimination status
   useEffect(() => {
@@ -70,13 +82,18 @@ export const GameChat: React.FC<GameChatProps> = ({
     }
   }, [isEliminated]);
 
-  // Auto-scroll messages
+  // Auto-scroll to newest message whenever messages update or chat is opened
   useEffect(() => {
     if (isOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      // Immediate scroll followed by a micro-tick smooth scroll to account for layout renders
+      scrollToBottom(false);
+      const timer = window.setTimeout(() => {
+        scrollToBottom(true);
+      }, 50);
       setUnreadCount(0);
+      return () => window.clearTimeout(timer);
     }
-  }, [messages, isOpen]);
+  }, [messages, isOpen, scrollToBottom]);
 
   // Handle incoming messages when collapsed
   useEffect(() => {
@@ -210,6 +227,7 @@ export const GameChat: React.FC<GameChatProps> = ({
             {/* Messages Scroll Area */}
             <div
               id="game-chat-messages-container"
+              ref={messagesContainerRef}
               className="flex-1 p-3 overflow-y-auto space-y-2.5 text-xs font-mono min-h-[160px] max-h-[230px] scrollbar-thin scrollbar-thumb-purple-500/30"
             >
               {messages.length === 0 ? (

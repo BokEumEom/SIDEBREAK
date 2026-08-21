@@ -44,6 +44,9 @@ import {
   X,
   Activity,
   Gauge,
+  ChevronDown,
+  ChevronUp,
+  ChevronRight,
 } from 'lucide-react';
 import { getLifetimeStats } from '../services/storage';
 
@@ -106,6 +109,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 }) => {
   const [showAbandonConfirmModal, setShowAbandonConfirmModal] = React.useState(false);
   const [showPerfOverlay, setShowPerfOverlay] = React.useState(false);
+  const [isGhostSignalsExpanded, setIsGhostSignalsExpanded] = React.useState(false);
+  const [isGhostSignalsHidden, setIsGhostSignalsHidden] = React.useState(false);
   const [currentStreak, setCurrentStreak] = React.useState<number>(() => getLifetimeStats().winStreak || 0);
 
   const alivePlayers = players.filter((p) => !p.isEliminated);
@@ -364,75 +369,156 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         className="absolute top-16 sm:top-20 right-2 sm:right-6 z-30"
       />
 
-      {/* Floating Ghost Indicators HUD Overlay */}
+      {/* Non-Obtrusive, Collapsible Floating Ghost Indicators HUD Overlay */}
       <AnimatePresence>
-        {ghostIndicators && ghostIndicators.filter((g) => g.fadingProgress < 1).length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, x: -30, y: 0 }}
-            animate={{ opacity: 1, x: 0, y: 0 }}
-            exit={{ opacity: 0, x: -30 }}
-            transition={{ type: 'spring', stiffness: 350, damping: 26 }}
-            className="pointer-events-auto absolute top-16 sm:top-20 left-2 sm:left-6 z-20 flex flex-col gap-1 max-w-[240px] sm:max-w-xs"
-          >
-            <div className="flex items-center justify-between px-2.5 py-1 rounded-t-xl bg-black/85 backdrop-blur-md border-t border-x border-fuchsia-500/50 text-[9px] font-mono font-bold uppercase tracking-widest text-fuchsia-300 shadow-[0_0_12px_rgba(217,70,239,0.2)]">
-              <div className="flex items-center gap-1.5">
-                <Ghost className="w-3.5 h-3.5 text-fuchsia-400 animate-pulse" />
-                <span>GHOST SIGNALS</span>
-              </div>
-              <span className="text-[8px] bg-fuchsia-950 px-1.5 py-0.5 rounded border border-fuchsia-400/50 text-fuchsia-300">
-                {ghostIndicators.filter((g) => g.fadingProgress < 1).length} ACTIVE
-              </span>
-            </div>
-            <div className="flex flex-col gap-1.5 p-2 rounded-b-xl rounded-tr-xl bg-black/80 backdrop-blur-md border border-fuchsia-500/30 shadow-2xl">
-              {ghostIndicators
-                .filter((g) => g.fadingProgress < 1)
-                .map((ghost) => {
-                  const remainingPct = Math.round((1 - ghost.fadingProgress) * 100);
+        {ghostIndicators &&
+          ghostIndicators.filter((g) => g.fadingProgress < 1).length > 0 &&
+          !isGhostSignalsHidden && (
+            <motion.div
+              initial={{ opacity: 0, x: -20, y: 0 }}
+              animate={{ opacity: 1, x: 0, y: 0 }}
+              exit={{ opacity: 0, x: -20 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+              className="pointer-events-auto absolute top-14 sm:top-16 left-2 sm:left-4 z-20 flex flex-col gap-1.5 max-w-[240px] sm:max-w-xs"
+            >
+              {(() => {
+                const activeGhosts = ghostIndicators.filter((g) => g.fadingProgress < 1);
+                if (activeGhosts.length === 0) return null;
+
+                if (!isGhostSignalsExpanded) {
+                  // Ultra-compact non-obtrusive micro pill
                   return (
-                    <div
-                      key={ghost.id}
-                      className="flex flex-col gap-1 p-2 rounded-lg bg-fuchsia-950/30 border border-fuchsia-500/25 hover:border-fuchsia-400/60 transition-all group"
+                    <motion.button
+                      id="ghost-signals-compact-pill"
+                      type="button"
+                      whileHover={{ scale: 1.04 }}
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() => setIsGhostSignalsExpanded(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/75 hover:bg-black/90 backdrop-blur-md border border-fuchsia-500/40 hover:border-fuchsia-400 text-fuchsia-300 shadow-[0_0_15px_rgba(217,70,239,0.25)] transition-all cursor-pointer group"
+                      title="Ghost Signals active - click to expand details"
                     >
-                      <div className="flex items-center justify-between text-[11px] font-mono">
-                        <div className="flex items-center gap-1.5 truncate">
-                          <div
-                            className="w-2 h-2 rounded-full animate-ping shrink-0"
-                            style={{ backgroundColor: ghost.playerColor }}
-                          />
-                          <span className="font-bold text-white truncate max-w-[90px] sm:max-w-[120px]">
-                            {ghost.playerName}
-                          </span>
-                          {ghost.isLocal && (
-                            <span className="text-[7px] px-1 py-0.2 bg-cyan-900/80 border border-cyan-400 text-cyan-300 rounded font-bold">
-                              YOU
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-fuchsia-300 font-bold text-[10px] shrink-0 font-mono">
-                          {remainingPct}%
+                      <div className="relative flex items-center justify-center">
+                        <Ghost className="w-3 h-3 text-fuchsia-400 animate-pulse" />
+                        <span className="absolute -top-0.5 -right-0.5 flex h-1.5 w-1.5">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-fuchsia-400 opacity-75" />
+                          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-fuchsia-400" />
                         </span>
                       </div>
-                      <div className="flex items-center justify-between text-[8px] text-white/60 font-mono">
-                        <span>WALL #{ghost.wallIndex + 1}</span>
-                        <span>POS {(ghost.paddlePos * 100).toFixed(0)}%</span>
-                        <span className="text-fuchsia-400 animate-pulse">FADING</span>
+                      <span className="text-[9px] font-mono font-bold tracking-wider uppercase">
+                        GHOST SIGNALS ({activeGhosts.length})
+                      </span>
+                      <div className="flex items-center -space-x-1 ml-0.5">
+                        {activeGhosts.slice(0, 3).map((g) => (
+                          <span
+                            key={g.id}
+                            className="w-1.5 h-1.5 rounded-full ring-1 ring-black shadow-sm"
+                            style={{ backgroundColor: g.playerColor }}
+                            title={`${g.playerName} (Wall #${g.wallIndex + 1})`}
+                          />
+                        ))}
                       </div>
-                      {/* Spectral Signal Progress Bar */}
-                      <div className="w-full h-1 bg-black/70 rounded-full overflow-hidden border border-white/10 mt-0.5">
-                        <div
-                          className="h-full bg-gradient-to-r from-fuchsia-500 via-pink-400 to-cyan-400 transition-all duration-300 shadow-[0_0_6px_#d946ef]"
-                          style={{ width: `${remainingPct}%` }}
-                        />
+                      <ChevronRight className="w-3 h-3 text-fuchsia-400/60 group-hover:text-fuchsia-300 transition-transform group-hover:translate-x-0.5" />
+                    </motion.button>
+                  );
+                }
+
+                // Expanded Floating Inspector (Compact & Collapsible)
+                return (
+                  <motion.div
+                    id="ghost-signals-expanded-card"
+                    initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                    className="flex flex-col gap-1 p-2 rounded-2xl bg-black/85 backdrop-blur-xl border border-fuchsia-500/40 shadow-[0_0_25px_rgba(217,70,239,0.25)] w-52 sm:w-60"
+                  >
+                    <div className="flex items-center justify-between pb-1 border-b border-fuchsia-500/20 text-[9px] font-mono font-bold uppercase tracking-wider text-fuchsia-300">
+                      <div className="flex items-center gap-1.5">
+                        <Ghost className="w-3 h-3 text-fuchsia-400 animate-pulse" />
+                        <span>GHOST SIGNALS</span>
+                        <span className="text-[8px] bg-fuchsia-950 px-1.5 py-0.2 rounded border border-fuchsia-400/50 text-fuchsia-300 font-bold">
+                          {activeGhosts.length}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setIsGhostSignalsExpanded(false)}
+                          className="p-1 rounded-lg hover:bg-white/10 text-fuchsia-300 hover:text-white transition-colors cursor-pointer"
+                          title="Minimize Ghost Signals"
+                        >
+                          <ChevronUp className="w-3 h-3 text-fuchsia-400" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsGhostSignalsHidden(true)}
+                          className="p-1 rounded-lg hover:bg-white/10 text-white/40 hover:text-rose-400 transition-colors cursor-pointer"
+                          title="Hide Ghost Signals overlay"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
                       </div>
                     </div>
-                  );
-                })}
-            </div>
-          </motion.div>
-        )}
+
+                    <div className="flex flex-col gap-1 max-h-40 overflow-y-auto scrollbar-thin scrollbar-thumb-fuchsia-500/30 pr-0.5">
+                      {activeGhosts.map((ghost) => {
+                        const remainingPct = Math.round((1 - ghost.fadingProgress) * 100);
+                        return (
+                          <div
+                            key={ghost.id}
+                            onClick={() => {
+                              if (isSpectatorMode && onSelectSpectatorTarget) {
+                                onSelectSpectatorTarget(ghost.playerId);
+                              }
+                            }}
+                            className={`flex flex-col gap-0.5 p-1.5 rounded-xl bg-fuchsia-950/20 border border-fuchsia-500/20 hover:border-fuchsia-400/50 transition-all ${
+                              isSpectatorMode ? 'cursor-pointer hover:bg-fuchsia-900/30' : ''
+                            }`}
+                            title={isSpectatorMode ? `Click to snap camera to Wall #${ghost.wallIndex + 1}` : undefined}
+                          >
+                            <div className="flex items-center justify-between text-[10px] font-mono">
+                              <div className="flex items-center gap-1.5 truncate">
+                                <div
+                                  className="w-1.5 h-1.5 rounded-full animate-ping shrink-0"
+                                  style={{ backgroundColor: ghost.playerColor }}
+                                />
+                                <span className="font-bold text-white truncate max-w-[85px] sm:max-w-[100px]">
+                                  {ghost.playerName}
+                                </span>
+                                {ghost.isLocal && (
+                                  <span className="text-[7px] px-1 bg-cyan-900/80 border border-cyan-400 text-cyan-300 rounded font-bold">
+                                    YOU
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-fuchsia-300 font-bold text-[9px] font-mono shrink-0">
+                                {remainingPct}%
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between text-[8px] text-white/50 font-mono">
+                              <span>WALL #{ghost.wallIndex + 1}</span>
+                              <span>POS {(ghost.paddlePos * 100).toFixed(0)}%</span>
+                              <span className="text-fuchsia-400/80">FADING</span>
+                            </div>
+
+                            <div className="w-full h-1 bg-black/70 rounded-full overflow-hidden border border-white/10 mt-0.5">
+                              <div
+                                className="h-full bg-gradient-to-r from-fuchsia-500 via-pink-400 to-cyan-400 transition-all duration-300 shadow-[0_0_6px_#d946ef]"
+                                style={{ width: `${remainingPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </motion.div>
+                );
+              })()}
+            </motion.div>
+          )}
       </AnimatePresence>
 
-      {/* Center Alert Banner & Survivor Pilot Quick Snapper (when eliminated) */}
+      {/* Center Alert Banner & Survivor Pilot Quick Snapper (Positioned near top to keep arena completely unblocked) */}
       <AnimatePresence mode="wait">
         {isSaboteur && (
           <motion.div
@@ -441,18 +527,18 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.82, opacity: 0, y: 10 }}
             transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-            className="pointer-events-none flex flex-col items-center justify-center my-auto gap-3 max-w-2xl px-2"
+            className="pointer-events-none flex flex-col items-center justify-start mt-1 sm:mt-2 gap-2 max-w-2xl px-2 mx-auto z-10"
           >
             {isSpectatorMode ? (
-              <div className="flex flex-col items-center gap-2">
-                <div className="flex flex-col items-center gap-1 bg-black/75 backdrop-blur-md px-5 py-2.5 rounded-2xl border border-cyan-500/40 shadow-[0_0_20px_rgba(0,245,255,0.15)]">
-                  <div className="flex items-center gap-2">
-                    <Radio className="w-4 h-4 text-cyan-400 animate-pulse" />
-                    <span className="text-sm sm:text-base font-mono font-bold text-cyan-300 uppercase tracking-widest">
+              <div className="flex flex-col items-center gap-1.5 w-full">
+                <div className="flex flex-col items-center gap-0.5 bg-black/75 backdrop-blur-md px-4 py-1.5 rounded-2xl border border-cyan-500/40 shadow-[0_0_20px_rgba(0,245,255,0.15)]">
+                  <div className="flex items-center gap-1.5">
+                    <Radio className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+                    <span className="text-xs sm:text-sm font-mono font-bold text-cyan-300 uppercase tracking-widest">
                       SPECTATOR CAM ACTIVE
                     </span>
                   </div>
-                  <span className="text-[10px] sm:text-xs text-white/60 font-mono text-center">
+                  <span className="text-[9px] sm:text-[10px] text-white/60 font-mono text-center">
                     Click any Pilot below to snap camera • Drag to Pan • Wheel to Zoom • [V] for Saboteur Arsenal
                   </span>
                 </div>
@@ -466,11 +552,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 />
               </div>
             ) : (
-              <div className="text-center animate-pulse">
-                <h2 className="text-2xl sm:text-4xl font-black text-rose-500 tracking-[0.2em] uppercase drop-shadow-[0_0_20px_rgba(244,63,94,0.6)]">
+              <div className="text-center animate-pulse py-1">
+                <h2 className="text-xl sm:text-3xl font-black text-rose-500 tracking-[0.2em] uppercase drop-shadow-[0_0_20px_rgba(244,63,94,0.6)]">
                   YOU ARE A SABOTEUR
                 </h2>
-                <p className="text-white/60 text-xs sm:text-sm tracking-widest font-mono mt-1">
+                <p className="text-white/60 text-[10px] sm:text-xs tracking-widest font-mono mt-0.5">
                   DECODE. DEPLOY. DESTROY. • Press [V] for Spectator Free-Cam
                 </p>
               </div>
