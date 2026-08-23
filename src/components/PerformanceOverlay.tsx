@@ -130,6 +130,20 @@ export const PerformanceOverlay: React.FC<PerformanceOverlayProps> = ({
   const pingColor = getPingColor(ping);
   const netStatus = networkStats?.status ?? 'connected';
 
+  const [reconnectCountdown, setReconnectCountdown] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (netStatus === 'connecting' && networkStats?.nextReconnectAttemptAt) {
+      setReconnectCountdown(Math.max(0, Math.ceil((networkStats.nextReconnectAttemptAt - Date.now()) / 1000)));
+      const interval = setInterval(() => {
+        setReconnectCountdown(Math.max(0, Math.ceil((networkStats.nextReconnectAttemptAt! - Date.now()) / 1000)));
+      }, 250);
+      return () => clearInterval(interval);
+    } else {
+      setReconnectCountdown(null);
+    }
+  }, [netStatus, networkStats?.nextReconnectAttemptAt]);
+
   const handleCopyDiagnostics = (e: React.MouseEvent) => {
     e.stopPropagation();
     const payload = JSON.stringify(
@@ -215,7 +229,9 @@ export const PerformanceOverlay: React.FC<PerformanceOverlayProps> = ({
               {netStatus === 'connecting' ? (
                 <div className="flex items-center gap-1 text-amber-300 animate-pulse">
                   <RefreshCw className="w-3 h-3 animate-spin text-amber-400" />
-                  <span className="font-bold text-[10px] uppercase">Reconnecting...</span>
+                  <span className="font-bold text-[10px] uppercase">
+                    {reconnectCountdown !== null ? `Reconnecting in ${reconnectCountdown}s` : 'Reconnecting...'}
+                  </span>
                 </div>
               ) : netStatus === 'disconnected' ? (
                 <div className="flex items-center gap-1 text-rose-400">
@@ -479,7 +495,7 @@ export const PerformanceOverlay: React.FC<PerformanceOverlayProps> = ({
                     }`}
                   >
                     {netStatus === 'connecting'
-                      ? 'Reconnecting...'
+                      ? reconnectCountdown !== null ? `Reconnecting in ${reconnectCountdown}s` : 'Reconnecting...'
                       : netStatus === 'disconnected'
                       ? 'Disconnected'
                       : netStatus === 'local'

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Player,
@@ -123,14 +123,30 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const netStatus = networkStats?.status ?? 'connected';
   const ping = networkStats?.ping ?? 18;
 
+  const [reconnectCountdown, setReconnectCountdown] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (netStatus === 'connecting' && networkStats?.nextReconnectAttemptAt) {
+      // Calculate immediately
+      setReconnectCountdown(Math.max(0, Math.ceil((networkStats.nextReconnectAttemptAt - Date.now()) / 1000)));
+      const interval = setInterval(() => {
+        setReconnectCountdown(Math.max(0, Math.ceil((networkStats.nextReconnectAttemptAt! - Date.now()) / 1000)));
+      }, 250);
+      return () => clearInterval(interval);
+    } else {
+      setReconnectCountdown(null);
+    }
+  }, [netStatus, networkStats?.nextReconnectAttemptAt]);
+
   // Visual helper for persistent WebSocket reconnection & sync state indicator
   const getNetworkIndicatorConfig = () => {
     switch (netStatus) {
       case 'connecting':
+        const reconnectText = reconnectCountdown !== null ? `RECONNECTING IN ${reconnectCountdown}S` : 'RECONNECTING...';
         return {
-          label: 'RECONNECTING...',
+          label: reconnectText,
           shortLabel: 'RECONNECTING',
-          badgeClass: 'bg-amber-950/80 border-amber-400/80 text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.4)] animate-pulse',
+          badgeClass: 'bg-amber-950/80 border-amber-400/80 text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.4)]',
           dotClass: 'bg-amber-400 animate-ping',
           icon: <RefreshCw className="w-3 h-3 text-amber-300 animate-spin" />,
           desc: 'Attempting to re-authenticate with room...',

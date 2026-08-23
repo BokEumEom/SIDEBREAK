@@ -656,6 +656,8 @@ export interface NetworkStats {
   peerLatencies: PeerLatencyInfo[];
   tickRate: number; // e.g. 60
   packetLossPercent: number;
+  nextReconnectAttemptAt?: number;
+  reconnectAttempt?: number;
 }
 
 export interface PerformanceStats {

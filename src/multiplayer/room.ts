@@ -25,6 +25,7 @@ export class NetworkRoom {
 
   // Reconnection state management
   private reconnectTimer: number | null = null;
+  private nextReconnectAttemptAt?: number;
   private reconnectAttempts: number = 0;
   private readonly maxReconnectAttempts: number = 10;
   private readonly initialReconnectDelayMs: number = 1000;
@@ -303,6 +304,9 @@ export class NetworkRoom {
     console.log(`[NetworkRoom] Reconnecting to room "${this.roomId}" (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts}) in ${delay}ms...`);
 
     this.clearReconnectTimer();
+    this.nextReconnectAttemptAt = Date.now() + delay;
+    this.emitStats(); // Re-emit stats to show the target time
+    
     this.reconnectTimer = window.setTimeout(() => {
       this.connectDirectWebSocket();
     }, delay);
@@ -313,6 +317,7 @@ export class NetworkRoom {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    this.nextReconnectAttemptAt = undefined;
   }
 
   private startPingLoop() {
@@ -444,6 +449,8 @@ export class NetworkRoom {
       peerLatencies,
       tickRate: 60,
       packetLossPercent: 0,
+      nextReconnectAttemptAt: this.nextReconnectAttemptAt,
+      reconnectAttempt: this.reconnectAttempts,
     };
   }
 

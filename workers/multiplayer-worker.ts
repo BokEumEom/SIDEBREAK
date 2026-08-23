@@ -10,6 +10,7 @@
 
 export interface Env {
   GAME_ROOMS: DurableObjectNamespace;
+  ASSETS: Fetcher;
 }
 
 export class GameRoom {
@@ -158,9 +159,19 @@ export default {
       return roomObject.fetch(request);
     }
 
-    return new Response("Side Out Multiplayer Worker running. Connect via /ws?room=<roomId>", {
-      status: 200,
-      headers: { "Access-Control-Allow-Origin": "*" },
-    });
+    // SPA Fallback Route for React Frontend
+    // With `[assets]` in wrangler.toml, static files matching /dist/* are automatically served first.
+    // If a request reaches this point, it's not a recognized API/WS route, and not a direct static file.
+    // We serve the index.html from ASSETS to allow React Router / client-side routing to handle it.
+    if (env.ASSETS) {
+      try {
+        const indexUrl = new URL("/", request.url);
+        return await env.ASSETS.fetch(new Request(indexUrl, request));
+      } catch (err) {
+        console.error("Asset fallback error:", err);
+      }
+    }
+
+    return new Response("Not found", { status: 404 });
   },
 };
