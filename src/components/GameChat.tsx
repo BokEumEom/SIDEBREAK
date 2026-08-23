@@ -138,8 +138,11 @@ export const GameChat: React.FC<GameChatProps> = ({
   };
 
   const formatTimestamp = (ts: number) => {
-    const d = new Date(ts);
-    return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
+    return new Intl.DateTimeFormat('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    }).format(new Date(ts));
   };
 
   const activePresets = isGhostWhisper ? GHOST_PRESETS : SURVIVOR_PRESETS;
@@ -442,7 +445,7 @@ export const GameChat: React.FC<GameChatProps> = ({
                   color: latestPreview.isGhost ? '#C084FC' : (latestPreview.senderColor || '#00F5FF'),
                 }}
               >
-                {latestPreview.senderName}:
+                {latestPreview.senderName} <span className="text-[9px] text-white/40 font-normal ml-0.5">{formatTimestamp(latestPreview.timestamp)}</span>:
               </span>
               <span
                 className={`text-[11px] truncate ${

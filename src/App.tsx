@@ -169,6 +169,7 @@ export default function App() {
   // High-frequency mutable refs for 60fps game loop
   const playersRef = useRef<Player[]>([]);
   playersRef.current = players;
+  const lastPhysicsSyncRef = useRef<number>(0);
 
   const ballRef = useRef<Ball>({
     x: 0,
@@ -415,6 +416,21 @@ export default function App() {
         setNetworkStats(stats);
       },
       onPeerJoin: (peerId, data) => {
+        // Broadcast my full profile to ensure the new peer gets the accurate details
+        const me = playersRef.current.find((p) => p.isMe);
+        if (me && roomRef.current) {
+          roomRef.current.broadcast({
+            type: 'profile_update',
+            profile: {
+              name: me.name,
+              color: me.color,
+              glowColor: me.glowColor,
+              avatarId: me.avatarId,
+              bannerId: me.bannerId,
+            },
+          });
+        }
+
         setPlayers((prev) => {
           if (prev.some((p) => p.id === peerId)) return prev;
           if (prev.length >= 8) return prev;
@@ -455,7 +471,22 @@ export default function App() {
         }
       },
       onMessage: (from, msg) => {
-        if (msg.type === 'deploy_trap') {
+        if (msg.type === 'profile_update') {
+          setPlayers((prev) =>
+            prev.map((p) =>
+              p.id === from
+                ? {
+                    ...p,
+                    name: msg.profile.name ?? p.name,
+                    color: msg.profile.color ?? p.color,
+                    glowColor: msg.profile.glowColor ?? p.glowColor,
+                    avatarId: msg.profile.avatarId ?? p.avatarId,
+                    bannerId: msg.profile.bannerId ?? p.bannerId,
+                  }
+                : p
+            )
+          );
+        } else if (msg.type === 'deploy_trap') {
           trapsRef.current.push(msg.trap);
           sound.playTrapDeploy();
           spawnParticles(msg.trap.x, msg.trap.y, msg.trap.color, 16, 'shockwave');
@@ -476,6 +507,11 @@ export default function App() {
             }
           }
           sound.playPowerUpCollect(msg.powerupType);
+          const b = ballRef.current;
+          if (msg.powerupType && POWERUP_CONFIGS[msg.powerupType]) {
+            if (rendererRef.current) rendererRef.current.addTrauma(0.22, b.x, b.y, POWERUP_CONFIGS[msg.powerupType].color);
+            spawnParticles(b.x, b.y, POWERUP_CONFIGS[msg.powerupType].color, 24, 'shockwave');
+          }
         } else if (msg.type === 'kill_feed_event' && msg.event) {
           const incomingEvt: KillFeedEvent = msg.event;
           setKillFeedEvents((prev) => [incomingEvt, ...prev.filter((e) => e.id !== incomingEvt.id).slice(0, 3)]);
@@ -489,6 +525,125 @@ export default function App() {
           } else {
             sound.playChatSound();
           }
+        } else if (msg.type === 'sync_physics') {
+          const amIHost = playersRef.current.find((p) => p.isMe)?.isHost ?? false;
+          if (!amIHost) {
+            if (msg.ball) {
+              const b = ballRef.current;
+              b.x = msg.ball.x;
+              b.y = msg.ball.y;
+              b.vx = msg.ball.vx;
+              b.vy = msg.ball.vy;
+              b.speed = msg.ball.speed;
+              if (msg.ball.lastHitPlayerId !== undefined) b.lastHitPlayerId = msg.ball.lastHitPlayerId;
+              if (msg.ball.lastHitColor) b.lastHitColor = msg.ball.lastHitColor;
+            }
+            if (msg.players) {
+              setPlayers((prev) => {
+                let changed = false;
+                const next = [...prev];
+                for (let i = 0; i < next.length; i++) {
+                  const p = { ...next[i] };
+                  const s = msg.players.find((sp: any) => sp.id === p.id);
+                  if (s) {
+                    if (p.isEliminated === false && s.isEliminated === true) {
+                      p.isEliminated = true;
+                      const vertIdx = activeVerticesRef.current.findIndex((v) => v.playerId === p.id);
+                      if (vertIdx !== -1) {
+                        const v0 = activeVerticesRef.current[vertIdx];
+                        const v1 = activeVerticesRef.current[(vertIdx + 1) % activeVerticesRef.current.length];
+                        
+                        sound.playWallShatter();
+                        if (rendererRef.current) rendererRef.current.addTrauma(0.6);
+                        
+                        const ghostIndicator: GhostPaddleIndicator = {
+                          id: `ghost-${p.id}-${Date.now()}`,
+                          playerId: p.id,
+                          playerName: p.name,
+                          playerColor: p.color,
+                          v0: { x: v0.x, y: v0.y },
+                          v1: { x: v1.x, y: v1.y },
+                          paddlePos: p.paddlePos,
+                          paddleWidth: p.paddleWidth || 0.25,
+                          wallIndex: vertIdx,
+                          timestamp: Date.now(),
+                          duration: 18,
+                          lifeRemaining: 18,
+                          fadingProgress: 0,
+                          isLocal: p.isMe,
+                          avatarId: p.avatarId,
+                        };
+                        ghostPaddlesRef.current.push(ghostIndicator);
+                        setGhostIndicators([...ghostPaddlesRef.current]);
+                        p.lastPaddlePos = p.paddlePos;
+                        p.lastWallIndex = vertIdx;
+                        p.eliminatedAt = Date.now();
+                      }
+                    } else if (p.lives > s.lives) {
+                      sound.playLifeLost();
+                      if (rendererRef.current) rendererRef.current.addTrauma(0.4, ballRef.current.x, ballRef.current.y, '#FF0055');
+                      spawnParticles(ballRef.current.x, ballRef.current.y, '#FF0055', 20, 'laser');
+                    }
+
+                    if (
+                      p.lives !== s.lives ||
+                      p.isEliminated !== s.isEliminated ||
+                      p.score !== s.score ||
+                      p.timeSurvived !== s.timeSurvived ||
+                      p.rank !== s.rank ||
+                      p.eliminations !== s.eliminations
+                    ) {
+                      changed = true;
+                      p.lives = s.lives;
+                      p.isEliminated = s.isEliminated;
+                      p.score = s.score;
+                      p.timeSurvived = s.timeSurvived;
+                      p.rank = s.rank;
+                      p.eliminations = s.eliminations;
+                    }
+                  }
+                  next[i] = p;
+                }
+                return changed ? next : prev;
+              });
+            }
+          }
+        } else if (msg.type === 'game_event') {
+          const amIHost = playersRef.current.find((p) => p.isMe)?.isHost ?? false;
+          if (!amIHost) {
+            const col = msg.col;
+            const ballColor = msg.ballColor || '#00F5FF';
+            const b = ballRef.current;
+            if (col.type === 'paddle') {
+              sound.playPaddleHit(col.speedRatio || 1.0);
+              if (rendererRef.current) rendererRef.current.addTrauma(0.18, col.impactX || b.x, col.impactY || b.y, ballColor);
+              spawnParticles(col.impactX || b.x, col.impactY || b.y, ballColor, 12, 'spark');
+            } else if (col.type === 'shield_deflect') {
+              sound.playShieldDeflect();
+              if (rendererRef.current) rendererRef.current.addTrauma(0.35, col.impactX || b.x, col.impactY || b.y, '#FFB800');
+              spawnParticles(col.impactX || b.x, col.impactY || b.y, '#FFB800', 20, 'shockwave');
+            } else if (col.type === 'chaos_obstacle') {
+              sound.playChaosObstacleBounce();
+              const obsColor = col.obstacleColor || '#FF007F';
+              if (rendererRef.current) rendererRef.current.addTrauma(0.24, col.impactX || b.x, col.impactY || b.y, obsColor);
+              spawnParticles(col.impactX || b.x, col.impactY || b.y, obsColor, 16, 'spark');
+            } else if (col.type === 'peg' || col.type === 'gravity_well' || col.type === 'spinner') {
+              sound.playTrapHit(col.type);
+              if (rendererRef.current) rendererRef.current.addTrauma(0.25, col.impactX || b.x, col.impactY || b.y, '#FF007F');
+              spawnParticles(col.impactX || b.x, col.impactY || b.y, '#FF007F', 14, 'spark');
+            }
+          }
+        } else if (msg.type === 'game_over') {
+          const champ = playersRef.current.find((p) => p.id === msg.champId) || null;
+          if (msg.players) {
+            setPlayers(msg.players);
+            playersRef.current = msg.players;
+          }
+          setWinner(champ);
+          setPhase('game_over');
+          sound.stopMusic();
+          sound.playVictory();
+          markActiveMatchEnded();
         } else if (msg.type === 'shift_aesthetic' && msg.aesthetic) {
           setArenaAesthetic(msg.aesthetic);
         } else if (msg.type === 'start_game') {
@@ -512,11 +667,30 @@ export default function App() {
   }, [roomId, spawnParticles]);
 
   // Lobby actions
+  const broadcastMyProfile = (updates: Partial<Player>) => {
+    if (!roomRef.current) return;
+    const me = playersRef.current.find((p) => p.isMe);
+    if (!me) return;
+    
+    roomRef.current.broadcast({
+      type: 'profile_update',
+      profile: {
+        name: updates.name !== undefined ? updates.name : me.name,
+        color: updates.color !== undefined ? updates.color : me.color,
+        glowColor: updates.glowColor !== undefined ? updates.glowColor : me.glowColor,
+        avatarId: updates.avatarId !== undefined ? updates.avatarId : me.avatarId,
+        bannerId: updates.bannerId !== undefined ? updates.bannerId : me.bannerId,
+      }
+    });
+  };
+
   const handleUpdateName = (name: string) => {
     setLocalName(name);
+    const updatedName = name || 'CyberPilot';
     setPlayers((prev) =>
-      prev.map((p) => (p.isMe ? { ...p, name: name || 'CyberPilot' } : p))
+      prev.map((p) => (p.isMe ? { ...p, name: updatedName } : p))
     );
+    broadcastMyProfile({ name: updatedName });
   };
 
   const handleUpdateColor = (colorHex: string) => {
@@ -525,18 +699,21 @@ export default function App() {
     setPlayers((prev) =>
       prev.map((p) => (p.isMe ? { ...p, color: colorHex, glowColor: colorObj.glow } : p))
     );
+    broadcastMyProfile({ color: colorHex, glowColor: colorObj.glow });
   };
 
   const handleUpdateAvatar = (avatarId: PilotAvatarId) => {
     setPlayers((prev) =>
       prev.map((p) => (p.isMe ? { ...p, avatarId } : p))
     );
+    broadcastMyProfile({ avatarId });
   };
 
   const handleUpdateBanner = (bannerId: BannerGradientId) => {
     setPlayers((prev) =>
       prev.map((p) => (p.isMe ? { ...p, bannerId } : p))
     );
+    broadcastMyProfile({ bannerId });
   };
 
   const handleAddBot = () => {
@@ -1496,19 +1673,56 @@ export default function App() {
 
         const ball = ballRef.current;
         const playersMap = new Map<string, Player>(currentPlayers.map((p) => [p.id, p]));
-        const colResults = updateBallPhysics(
-          ball,
-          dt,
-          vertices,
-          playersMap,
-          trapsRef.current,
-          center,
-          arenaRadiusRef.current,
-          powerupsRef.current,
-          slowMotionFactor,
-          arenaAesthetic,
-          chaosEventRef.current.active ? chaosEventRef.current.obstacles : []
-        );
+        const amIHost = currentPlayers.find((p) => p.isMe)?.isHost ?? false;
+
+        let colResults: any[] = [];
+        
+        if (amIHost) {
+          colResults = updateBallPhysics(
+            ball,
+            dt,
+            vertices,
+            playersMap,
+            trapsRef.current,
+            center,
+            arenaRadiusRef.current,
+            powerupsRef.current,
+            slowMotionFactor,
+            arenaAesthetic,
+            chaosEventRef.current.active ? chaosEventRef.current.obstacles : []
+          );
+          
+          if (now - lastPhysicsSyncRef.current > 45) {
+            lastPhysicsSyncRef.current = now;
+            if (roomRef.current) {
+              roomRef.current.broadcast({
+                type: 'sync_physics',
+                ball: {
+                  x: ball.x,
+                  y: ball.y,
+                  vx: ball.vx,
+                  vy: ball.vy,
+                  speed: ball.speed,
+                  lastHitPlayerId: ball.lastHitPlayerId,
+                  lastHitColor: ball.lastHitColor,
+                },
+                players: currentPlayers.map((p) => ({
+                  id: p.id,
+                  lives: p.lives,
+                  isEliminated: p.isEliminated,
+                  score: p.score,
+                  timeSurvived: p.timeSurvived,
+                  rank: p.rank,
+                  eliminations: p.eliminations,
+                })),
+              });
+            }
+          }
+        } else {
+          // Client Prediction
+          ball.x += ball.vx * dt * slowMotionFactor;
+          ball.y += ball.vy * dt * slowMotionFactor;
+        }
 
         // Record ball trail
         if (!ball.trail) ball.trail = [];
@@ -1524,6 +1738,12 @@ export default function App() {
 
         // Process Collision Events
         for (const col of colResults) {
+          if (amIHost && roomRef.current) {
+            if (col.type === 'paddle' || col.type === 'shield_deflect' || col.type === 'chaos_obstacle' || col.type === 'peg' || col.type === 'gravity_well' || col.type === 'spinner') {
+              roomRef.current.broadcast({ type: 'game_event', col, ballColor: ball.lastHitColor });
+            }
+          }
+
           if (col.type === 'paddle') {
             totalBouncesRef.current++;
             if (col.playerId) {
@@ -1715,6 +1935,15 @@ export default function App() {
 
                   // Persist lifetime match telemetry to Local Storage
                   markActiveMatchEnded();
+                  
+                  if (amIHost && roomRef.current) {
+                    roomRef.current.broadcast({
+                      type: 'game_over',
+                      champId: champ?.id,
+                      players: currentPlayers
+                    });
+                  }
+
                   if (!matchSavedRef.current) {
                     matchSavedRef.current = true;
                     const myPlayer = currentPlayers.find((p) => p.isMe);
