@@ -16,6 +16,7 @@ import {
   Gauge,
   Sparkles,
   Wifi,
+  RefreshCw,
   Minimize2,
   Maximize2,
 } from 'lucide-react';
@@ -127,6 +128,7 @@ export const PerformanceOverlay: React.FC<PerformanceOverlayProps> = ({
 
   const fpsColor = getFpsColor(fps);
   const pingColor = getPingColor(ping);
+  const netStatus = networkStats?.status ?? 'connected';
 
   const handleCopyDiagnostics = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -208,25 +210,44 @@ export const PerformanceOverlay: React.FC<PerformanceOverlayProps> = ({
             {/* Latency (Ping) with Dynamic Visual Feedback */}
             <div
               className={`flex items-center gap-1.5 pr-2 border-r border-white/10 transition-colors duration-300`}
-              title={`Connection Latency: ${ping}ms • Status: ${pingColor.status} (${pingColor.label})`}
+              title={`Network: ${netStatus.toUpperCase()} • Ping: ${ping}ms • Status: ${pingColor.status} (${pingColor.label})`}
             >
-              {/* Dynamic Signal Strength Wave / Bars */}
-              <div className="flex items-end gap-0.5 h-3 px-0.5">
-                <span className={`w-0.5 rounded-full transition-all duration-300 ${pingColor.bars >= 1 ? `${pingColor.dot} h-1.5` : 'bg-white/20 h-1.5'}`} />
-                <span className={`w-0.5 rounded-full transition-all duration-300 ${pingColor.bars >= 2 ? `${pingColor.dot} h-2.2` : 'bg-white/20 h-2.2'}`} />
-                <span className={`w-0.5 rounded-full transition-all duration-300 ${pingColor.bars >= 3 ? `${pingColor.dot} h-3` : 'bg-white/20 h-3'}`} />
-              </div>
+              {netStatus === 'connecting' ? (
+                <div className="flex items-center gap-1 text-amber-300 animate-pulse">
+                  <RefreshCw className="w-3 h-3 animate-spin text-amber-400" />
+                  <span className="font-bold text-[10px] uppercase">Reconnecting...</span>
+                </div>
+              ) : netStatus === 'disconnected' ? (
+                <div className="flex items-center gap-1 text-rose-400">
+                  <Wifi className="w-3 h-3 text-rose-500" />
+                  <span className="font-bold text-[10px] uppercase">Offline</span>
+                </div>
+              ) : netStatus === 'local' ? (
+                <div className="flex items-center gap-1 text-indigo-300">
+                  <Cpu className="w-3 h-3 text-indigo-400" />
+                  <span className="font-bold text-[10px]">Local Sim</span>
+                </div>
+              ) : (
+                <>
+                  {/* Dynamic Signal Strength Wave / Bars */}
+                  <div className="flex items-end gap-0.5 h-3 px-0.5">
+                    <span className={`w-0.5 rounded-full transition-all duration-300 ${pingColor.bars >= 1 ? `${pingColor.dot} h-1.5` : 'bg-white/20 h-1.5'}`} />
+                    <span className={`w-0.5 rounded-full transition-all duration-300 ${pingColor.bars >= 2 ? `${pingColor.dot} h-2.2` : 'bg-white/20 h-2.2'}`} />
+                    <span className={`w-0.5 rounded-full transition-all duration-300 ${pingColor.bars >= 3 ? `${pingColor.dot} h-3` : 'bg-white/20 h-3'}`} />
+                  </div>
 
-              {/* Pulsing Status Dot */}
-              <span className="relative flex h-2 w-2">
-                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${pingColor.dot}`} />
-                <span className={`relative inline-flex rounded-full h-2 w-2 ${pingColor.dot}`} />
-              </span>
+                  {/* Pulsing Status Dot */}
+                  <span className="relative flex h-2 w-2">
+                    <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${pingColor.dot}`} />
+                    <span className={`relative inline-flex rounded-full h-2 w-2 ${pingColor.dot}`} />
+                  </span>
 
-              <div className="flex items-baseline gap-0.5">
-                <span className={`font-bold transition-colors duration-300 ${pingColor.text}`}>{ping}</span>
-                <span className="text-[9px] text-white/50 font-bold">ms</span>
-              </div>
+                  <div className="flex items-baseline gap-0.5">
+                    <span className={`font-bold transition-colors duration-300 ${pingColor.text}`}>{ping}</span>
+                    <span className="text-[9px] text-white/50 font-bold">ms</span>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Sync Tick Rate */}
@@ -426,6 +447,46 @@ export const PerformanceOverlay: React.FC<PerformanceOverlayProps> = ({
                   <span>Protocol Engine</span>
                 </span>
                 <span className="font-bold text-cyan-300">WSS Full-Duplex Relay</span>
+              </div>
+
+              {/* Network Reconnection & Sync State */}
+              <div className="flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/10">
+                <span className="text-white/60 flex items-center gap-1.5">
+                  <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Network Sync State</span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      netStatus === 'connecting'
+                        ? 'bg-amber-400 animate-ping'
+                        : netStatus === 'disconnected'
+                        ? 'bg-rose-400'
+                        : netStatus === 'local'
+                        ? 'bg-indigo-400'
+                        : 'bg-emerald-400'
+                    }`}
+                  />
+                  <span
+                    className={`font-bold uppercase ${
+                      netStatus === 'connecting'
+                        ? 'text-amber-300 animate-pulse'
+                        : netStatus === 'disconnected'
+                        ? 'text-rose-300'
+                        : netStatus === 'local'
+                        ? 'text-indigo-300'
+                        : 'text-emerald-300'
+                    }`}
+                  >
+                    {netStatus === 'connecting'
+                      ? 'Reconnecting...'
+                      : netStatus === 'disconnected'
+                      ? 'Disconnected'
+                      : netStatus === 'local'
+                      ? 'Local Bot Mesh'
+                      : 'Live Synced'}
+                  </span>
+                </div>
               </div>
 
               <div className="flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/10">

@@ -395,6 +395,22 @@ export default function App() {
         // Connected
         setNetworkStats(room.getNetworkStats(playersRef.current));
       },
+      onReconnecting: (attempt, maxAttempts) => {
+        setNetworkStats(room.getNetworkStats(playersRef.current));
+      },
+      onReconnected: ({ peerId }) => {
+        setNetworkStats(room.getNetworkStats(playersRef.current));
+        // Re-sync current player paddle position and lives state
+        const me = playersRef.current.find((p) => p.isMe);
+        if (me) {
+          room.setMyState({
+            paddlePos: me.paddlePos,
+            lives: me.lives,
+            isEliminated: me.isEliminated,
+            score: me.score,
+          });
+        }
+      },
       onNetworkStats: (stats) => {
         setNetworkStats(stats);
       },

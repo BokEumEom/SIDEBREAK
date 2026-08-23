@@ -6,6 +6,9 @@ export interface RoomAdapterCallbacks {
   onPeerState?: (peerId: string, state: any) => void;
   onMessage?: (from: string, data: any) => void;
   onConnect?: (info: { peerId: string; roomId: string }) => void;
+  onDisconnect?: () => void;
+  onReconnecting?: (attempt: number, maxAttempts: number) => void;
+  onReconnected?: (info: { peerId: string; roomId: string }) => void;
   onNetworkStats?: (stats: NetworkStats) => void;
 }
 
@@ -17,6 +20,15 @@ export class NetworkRoom {
   private callbacks: RoomAdapterCallbacks = {};
   private pingOffset: number = 0;
   private ws: WebSocket | null = null;
+  private playerName: string = 'Pilot';
+  private lastSavedState: any = null;
+
+  // Reconnection state management
+  private reconnectTimer: number | null = null;
+  private reconnectAttempts: number = 0;
+  private readonly maxReconnectAttempts: number = 10;
+  private readonly initialReconnectDelayMs: number = 1000;
+  private isExplicitDisconnect: boolean = false;
 
   // Latency & Ping Tracking
   private currentPing: number = 18;
@@ -32,8 +44,11 @@ export class NetworkRoom {
 
   public async init(roomId: string, playerName: string, callbacks: RoomAdapterCallbacks) {
     this.roomId = roomId;
+    this.playerName = playerName;
     this.callbacks = callbacks;
     this.connectionStatus = 'connecting';
+    this.isExplicitDisconnect = false;
+    this.reconnectAttempts = 0;
 
     try {
       // Try importing from /sdk/v1.js dynamically without breaking static tsc
@@ -42,12 +57,16 @@ export class NetworkRoom {
       if (sdkModule && typeof sdkModule.joinRoom === 'function') {
         this.sdkRoom = sdkModule.joinRoom({
           roomId: this.roomId,
-          name: playerName,
+          name: this.playerName,
           onConnect: (info: any) => {
             this.peerId = info.peerId;
             this.isConnected = true;
             this.connectionStatus = 'connected';
+            this.reconnectAttempts = 0;
             this.startPingLoop();
+            if (this.lastSavedState && this.sdkRoom?.me?.setState) {
+              this.sdkRoom.me.setState(this.lastSavedState);
+            }
             if (this.callbacks.onConnect) this.callbacks.onConnect(info);
           },
           onPeerJoin: (peerId: string, data: any) => {
@@ -80,6 +99,9 @@ export class NetworkRoom {
           this.sdkRoom.on('pong', (msg: any) => {
             this.handlePong(msg.t);
           });
+          this.sdkRoom.on('disconnect', () => {
+            this.handleDisconnection();
+          });
         }
         return;
       }
@@ -87,33 +109,63 @@ export class NetworkRoom {
       console.warn("Direct Antics SDK import not available, using WebSocket connector fallback", e);
     }
 
-    // Direct WebSocket fallback
-    this.connectDirectWebSocket(playerName);
+    // Direct WebSocket fallback with automatic reconnect support
+    this.connectDirectWebSocket();
   }
 
-  private connectDirectWebSocket(playerName: string) {
+  private connectDirectWebSocket() {
+    if (this.isExplicitDisconnect) return;
+
     try {
+      if (this.ws) {
+        try {
+          this.ws.onopen = null;
+          this.ws.onmessage = null;
+          this.ws.onclose = null;
+          this.ws.onerror = null;
+          this.ws.close();
+        } catch (_) {}
+        this.ws = null;
+      }
+
       const customWsEndpoint = (import.meta as any).env?.VITE_WS_URL;
       let wsUrl = '';
 
       if (customWsEndpoint) {
         const separator = customWsEndpoint.includes('?') ? '&' : '?';
-        wsUrl = `${customWsEndpoint}${separator}room=${encodeURIComponent(this.roomId)}&peer=${encodeURIComponent(this.peerId)}&name=${encodeURIComponent(playerName)}`;
+        wsUrl = `${customWsEndpoint}${separator}room=${encodeURIComponent(this.roomId)}&peer=${encodeURIComponent(this.peerId)}&name=${encodeURIComponent(this.playerName)}`;
       } else {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const host = window.location.host;
-        wsUrl = `${protocol}//${host}/ws?room=${encodeURIComponent(this.roomId)}&peer=${encodeURIComponent(this.peerId)}&name=${encodeURIComponent(playerName)}`;
+        wsUrl = `${protocol}//${host}/ws?room=${encodeURIComponent(this.roomId)}&peer=${encodeURIComponent(this.peerId)}&name=${encodeURIComponent(this.playerName)}`;
       }
 
       const ws = new WebSocket(wsUrl);
       this.ws = ws;
 
       ws.onopen = () => {
+        const wasReconnecting = this.reconnectAttempts > 0;
         this.isConnected = true;
         this.connectionStatus = 'connected';
+        this.reconnectAttempts = 0;
+        this.clearReconnectTimer();
         this.startPingLoop();
         this.emitStats();
-        if (this.callbacks.onConnect) this.callbacks.onConnect({ peerId: this.peerId, roomId: this.roomId });
+
+        // Automatically restore local state on re-authentication
+        if (this.lastSavedState && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'state', state: this.lastSavedState }));
+        }
+
+        if (wasReconnecting) {
+          if (this.callbacks.onReconnected) {
+            this.callbacks.onReconnected({ peerId: this.peerId, roomId: this.roomId });
+          }
+        }
+
+        if (this.callbacks.onConnect) {
+          this.callbacks.onConnect({ peerId: this.peerId, roomId: this.roomId });
+        }
       };
 
       ws.onmessage = (event) => {
@@ -151,41 +203,43 @@ export class NetworkRoom {
 
       ws.onclose = () => {
         this.isConnected = false;
-        this.connectionStatus = 'disconnected';
-        this.emitStats();
+        this.stopPingLoop();
+        this.handleDisconnection();
       };
 
       ws.onerror = () => {
-        this.connectionStatus = 'local';
-        this.emitStats();
+        if (!this.isConnected && this.reconnectAttempts === 0) {
+          this.connectionStatus = 'local';
+          this.emitStats();
+        }
       };
 
       this.sdkRoom = {
         me: {
           id: this.peerId,
           setState: (state: any) => {
-            if (ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: 'state', state }));
+            this.lastSavedState = { ...this.lastSavedState, ...state };
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+              this.ws.send(JSON.stringify({ type: 'state', state }));
             }
           },
-          getState: () => ({})
+          getState: () => this.lastSavedState || {},
         },
         now: () => Date.now() + this.pingOffset,
         broadcast: (data: any) => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'broadcast', data }));
+          if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: 'broadcast', data }));
           }
         },
         send: (to: string, data: any) => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'direct', to, data }));
+          if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: 'direct', to, data }));
           }
         },
         getPeers: () => Array.from(this.peersMap.keys()),
         disconnect: () => {
-          this.stopPingLoop();
-          ws.close();
-        }
+          this.disconnect();
+        },
       };
     } catch (err) {
       console.warn("Running in local single-machine room mode", err);
@@ -193,16 +247,71 @@ export class NetworkRoom {
       this.connectionStatus = 'local';
       this.startPingLoop();
       this.sdkRoom = {
-        me: { id: this.peerId, setState: () => {}, getState: () => ({}) },
+        me: {
+          id: this.peerId,
+          setState: (state: any) => {
+            this.lastSavedState = { ...this.lastSavedState, ...state };
+          },
+          getState: () => this.lastSavedState || {},
+        },
         now: () => Date.now(),
         broadcast: () => {},
         send: () => {},
         getPeers: () => [],
         disconnect: () => {
-          this.stopPingLoop();
-        }
+          this.disconnect();
+        },
       };
       this.emitStats();
+    }
+  }
+
+  /**
+   * Disconnection & Reconnection handler
+   * Detects transport drop, computes exponential backoff with jitter,
+   * re-authenticates to the existing roomId & peerId, and automatically restores player state.
+   */
+  private handleDisconnection() {
+    if (this.isExplicitDisconnect) {
+      this.connectionStatus = 'disconnected';
+      this.emitStats();
+      if (this.callbacks.onDisconnect) this.callbacks.onDisconnect();
+      return;
+    }
+
+    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+      console.warn(`[NetworkRoom] Max reconnection attempts (${this.maxReconnectAttempts}) reached. Falling back to local simulation.`);
+      this.connectionStatus = 'local';
+      this.emitStats();
+      if (this.callbacks.onDisconnect) this.callbacks.onDisconnect();
+      return;
+    }
+
+    this.reconnectAttempts++;
+    this.connectionStatus = 'connecting';
+    this.emitStats();
+
+    if (this.callbacks.onReconnecting) {
+      this.callbacks.onReconnecting(this.reconnectAttempts, this.maxReconnectAttempts);
+    }
+
+    // Exponential backoff with random jitter (e.g., 1000ms, 1500ms, 2250ms ... up to ~8000ms)
+    const backoffBase = Math.min(8000, this.initialReconnectDelayMs * Math.pow(1.5, this.reconnectAttempts - 1));
+    const jitter = Math.random() * 300;
+    const delay = Math.round(backoffBase + jitter);
+
+    console.log(`[NetworkRoom] Reconnecting to room "${this.roomId}" (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts}) in ${delay}ms...`);
+
+    this.clearReconnectTimer();
+    this.reconnectTimer = window.setTimeout(() => {
+      this.connectDirectWebSocket();
+    }, delay);
+  }
+
+  private clearReconnectTimer() {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
   }
 
@@ -370,9 +479,22 @@ export class NetworkRoom {
   }
 
   public disconnect() {
+    this.isExplicitDisconnect = true;
+    this.clearReconnectTimer();
     this.stopPingLoop();
+    if (this.ws) {
+      try {
+        this.ws.onclose = null;
+        this.ws.onerror = null;
+        this.ws.close();
+      } catch (_) {}
+      this.ws = null;
+    }
     if (this.sdkRoom && typeof this.sdkRoom.disconnect === 'function') {
       this.sdkRoom.disconnect();
     }
+    this.isConnected = false;
+    this.connectionStatus = 'disconnected';
+    this.emitStats();
   }
 }

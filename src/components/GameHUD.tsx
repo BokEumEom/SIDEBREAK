@@ -47,6 +47,8 @@ import {
   ChevronDown,
   ChevronUp,
   ChevronRight,
+  Wifi,
+  RefreshCw,
 } from 'lucide-react';
 import { getLifetimeStats } from '../services/storage';
 
@@ -117,6 +119,54 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const isSaboteur = localPlayer?.isEliminated ?? false;
   const isShrinking = alivePlayers.length < players.length;
   const aesthetic = ARENA_AESTHETICS[arenaAesthetic] || ARENA_AESTHETICS.cybergrid;
+
+  const netStatus = networkStats?.status ?? 'connected';
+  const ping = networkStats?.ping ?? 18;
+
+  // Visual helper for persistent WebSocket reconnection & sync state indicator
+  const getNetworkIndicatorConfig = () => {
+    switch (netStatus) {
+      case 'connecting':
+        return {
+          label: 'RECONNECTING...',
+          shortLabel: 'RECONNECTING',
+          badgeClass: 'bg-amber-950/80 border-amber-400/80 text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.4)] animate-pulse',
+          dotClass: 'bg-amber-400 animate-ping',
+          icon: <RefreshCw className="w-3 h-3 text-amber-300 animate-spin" />,
+          desc: 'Attempting to re-authenticate with room...',
+        };
+      case 'disconnected':
+        return {
+          label: 'OFFLINE / DISCONNECTED',
+          shortLabel: 'OFFLINE',
+          badgeClass: 'bg-rose-950/80 border-rose-500/80 text-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.4)]',
+          dotClass: 'bg-rose-400',
+          icon: <Wifi className="w-3 h-3 text-rose-400" />,
+          desc: 'Connection to game server lost',
+        };
+      case 'local':
+        return {
+          label: 'LOCAL BOT SIMULATION',
+          shortLabel: 'LOCAL SIM',
+          badgeClass: 'bg-indigo-950/70 border-indigo-400/60 text-indigo-300 shadow-[0_0_10px_rgba(129,140,248,0.3)]',
+          dotClass: 'bg-indigo-400',
+          icon: <Cpu className="w-3 h-3 text-indigo-300" />,
+          desc: 'Running in offline single-machine room mode',
+        };
+      case 'connected':
+      default:
+        return {
+          label: `SYNCED (${ping}ms)`,
+          shortLabel: `${ping}ms`,
+          badgeClass: 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300 shadow-[0_0_10px_rgba(52,211,153,0.25)]',
+          dotClass: 'bg-emerald-400',
+          icon: <Wifi className="w-3 h-3 text-emerald-400" />,
+          desc: `Live WebSocket sync connected (${ping}ms RTT)`,
+        };
+    }
+  };
+
+  const netIndicator = getNetworkIndicatorConfig();
 
   const now = Date.now();
   const doublePaddleActive = (localPlayer?.doublePaddleUntil || 0) > now;
@@ -212,6 +262,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <span className="text-[9px] sm:text-[10px] uppercase tracking-[0.3em] text-white/50 font-bold font-mono">
               MATCH TIME: {formatTime(matchTime)}
             </span>
+            {/* Persistent WebSocket Network Status Indicator */}
+            <div
+              id="hud-network-status-indicator"
+              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border backdrop-blur-md font-mono text-[9px] font-bold tracking-wider uppercase transition-all ${netIndicator.badgeClass}`}
+              title={netIndicator.desc}
+            >
+              {netIndicator.icon}
+              <span>{netIndicator.label}</span>
+              <span className={`w-1.5 h-1.5 rounded-full ${netIndicator.dotClass}`} />
+            </div>
             <button
               type="button"
               onClick={onCycleAesthetic}
